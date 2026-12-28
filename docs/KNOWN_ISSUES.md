@@ -23,7 +23,7 @@
 
 - Return status is computed when it is read. With 10,000 customers and 80,000 visits the
   slowest pages took about 0.4 seconds locally; hosted times are not known. Store it when that becomes too slow.
-- The schedule runs every minute and sends roughly 190 messages per run for all businesses together. More needs a queue.
+- The schedule runs every minute and sends about 240 messages per run for all businesses together. More needs a queue.
 - One run is limited to stay below about 1,000 database queries. That Cloudflare limit was not checked against current documentation;
   the free plan is expected to allow far fewer.
 

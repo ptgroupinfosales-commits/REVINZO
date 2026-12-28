@@ -25,7 +25,7 @@ one run is stated. A hosted environment will give other numbers. Repeat with `no
 
 | | Before | Now |
 | --- | --- | --- |
-| Scheduled job (one run) | about 2.9 s, 50 messages per business every 5 minutes | about 1.6 s, up to roughly 190 messages in total every minute |
+| Scheduled job (one run) | about 2.9 s, 50 messages per business every 5 minutes | about 1.6 s, up to 240 messages in total every minute (868 database queries) |
 | Sending one batch (one run) | 50 messages in 1.27 s | 100 messages in 0.54 s |
 | Script downloaded for the first page, compressed | 176 kB | 118 to 123 kB |
 | Customer search | 37 ms | 58 ms, the price of searching without accents |
