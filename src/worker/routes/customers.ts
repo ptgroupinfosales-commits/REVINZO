@@ -35,20 +35,25 @@ customers.get('/', allow('customers.read'), async (c) => {
     AND (?2 = '' OR (c.first_name || ' ' || c.last_name) LIKE ?3 ESCAPE '\\' OR c.email LIKE ?3 ESCAPE '\\' OR (?4 <> '' AND c.phone LIKE ?4 ESCAPE '\\'))
     AND (?5 = '' OR EXISTS (SELECT 1 FROM customer_tags t WHERE t.tenant_id = ?1 AND t.customer_id = c.id AND t.tag = ?5))`
   const binds = [c.get('tenant').id, q, likePattern(q), /^\+?\d{3,}$/.test(digits) ? likePattern(digits) : '', tag]
-  const [rows, total, tags] = await c.env.DB.batch([
-    c.env.DB.prepare(`SELECT c.id FROM customers c WHERE ${where} ORDER BY c.first_name COLLATE NOCASE, c.last_name COLLATE NOCASE, c.id LIMIT ${PAGE_SIZE} OFFSET ?6`).bind(...binds, (page - 1) * PAGE_SIZE),
-    c.env.DB.prepare(`SELECT COUNT(*) AS n FROM customers c WHERE ${where}`).bind(...binds),
-    c.env.DB.prepare('SELECT tag, COUNT(*) AS count FROM customer_tags WHERE tenant_id = ? GROUP BY tag ORDER BY tag').bind(c.get('tenant').id),
+  const status = c.req.query('status') ?? ''
+  const t = c.get('tenant')
+  const [rows, tags] = await c.env.DB.batch([
+    // The retention status is computed, not stored, so filtering on it needs every matching customer.
+    c.env.DB.prepare(
+      `SELECT c.id, COUNT(*) OVER () AS total FROM customers c WHERE ${where} ORDER BY c.first_name COLLATE NOCASE, c.last_name COLLATE NOCASE, c.id LIMIT ?6 OFFSET ?7`,
+    ).bind(...binds, status ? -1 : PAGE_SIZE, status ? 0 : (page - 1) * PAGE_SIZE),
+    c.env.DB.prepare('SELECT tag, COUNT(*) AS count FROM customer_tags WHERE tenant_id = ? GROUP BY tag ORDER BY tag').bind(t.id),
   ])
-  const ids = (rows!.results as { id: string }[]).map((r) => r.id)
-  const byId = new Map((await loadSnapshots(c.env, c.get('tenant'), new Date(), ids)).map((s) => [s.id, s]))
-  return c.json({
-    customers: ids.map((id) => byId.get(id)).filter((s) => s !== undefined),
-    total: (total!.results[0] as { n: number }).n,
-    page,
-    pageSize: PAGE_SIZE,
-    tags: tags!.results,
-  })
+  const found = rows!.results as { id: string; total: number }[]
+  const byId = new Map((await loadSnapshots(c.env, t, new Date(), found.map((r) => r.id))).map((s) => [s.id, s]))
+  let list = found.map((r) => byId.get(r.id)).filter((s) => s !== undefined)
+  let total = found[0]?.total ?? 0
+  if (status) {
+    list = list.filter((s) => s.retention.status === status)
+    total = list.length
+    list = list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  }
+  return c.json({ customers: list, total, page, pageSize: PAGE_SIZE, tags: tags!.results })
 })
 
 customers.post('/', allow('customers.write'), async (c) => {

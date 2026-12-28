@@ -9,9 +9,9 @@
   },
   "scripts": {
     "setup": "node scripts/setup.mjs",
-    "dev": "vite dev",
+    "dev": "node scripts/dev.mjs",
     "build": "vite build",
-    "preview": "vite preview",
+    "preview": "npm run build && wrangler dev --port 5173",
     "db:migrate": "wrangler d1 migrations apply DB --local",
     "db:seed": "node scripts/seed.mjs",
     "db:reset": "node scripts/reset-local-db.mjs",
@@ -24,6 +24,7 @@
     "check": "npm run typecheck && npm run lint && npm run test && npm run build"
   },
   "dependencies": {
+    "@fontsource/be-vietnam-pro": "^6.0.1",
     "hono": "^5.0.6",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -32,7 +33,6 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "^2.2.3",
     "@cloudflare/vitest-plugin": "^1.13.2",
     "@eslint/js": "^10.0.1",
     "@playwright/test": "1.63.0",

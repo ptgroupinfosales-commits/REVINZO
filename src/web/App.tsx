@@ -1,0 +1,141 @@
+import { lazy, Suspense } from 'react'
+import { createBrowserRouter, Navigate, Outlet, RouterProvider, useRouteError } from 'react-router'
+import { Logo, Shell, SignOut } from './components/Shell'
+import { Button, ButtonLink, Notice } from './components/ui'
+import { useI18n } from './lib/i18n'
+import { useSession } from './lib/session'
+import { InvitePage, LoginPage, SignupPage } from './pages/AuthPages'
+import { CustomerPage, CustomersPage, EditCustomerPage, ImportDetailPage, ImportPage, NewCustomerPage } from './pages/CustomerPages'
+import { OnboardingPage, OverviewPage } from './pages/OverviewPage'
+import { FeedbackPage, PreferencesPage, QrLandingPage } from './pages/PublicPages'
+
+const CampaignsPage = lazy(() => import('./pages/CampaignPages').then((m) => ({ default: m.CampaignsPage })))
+const NewCampaignPage = lazy(() => import('./pages/CampaignPages').then((m) => ({ default: m.NewCampaignPage })))
+const CampaignPage = lazy(() => import('./pages/CampaignPages').then((m) => ({ default: m.CampaignPage })))
+const TemplatesPage = lazy(() => import('./pages/CampaignPages').then((m) => ({ default: m.TemplatesPage })))
+const OutboxPage = lazy(() => import('./pages/CampaignPages').then((m) => ({ default: m.OutboxPage })))
+const GrowthPage = lazy(() => import('./pages/GrowthPages').then((m) => ({ default: m.GrowthPage })))
+const SegmentsPage = lazy(() => import('./pages/GrowthPages').then((m) => ({ default: m.SegmentsPage })))
+const CarePage = lazy(() => import('./pages/GrowthPages').then((m) => ({ default: m.CarePage })))
+const FeedbackListPage = lazy(() => import('./pages/GrowthPages').then((m) => ({ default: m.FeedbackListPage })))
+const QrPage = lazy(() => import('./pages/QrPage').then((m) => ({ default: m.QrPage })))
+const SettingsPage = lazy(() => import('./pages/SettingsPages').then((m) => ({ default: m.SettingsPage })))
+const PlatformPage = lazy(() => import('./pages/PlatformPage').then((m) => ({ default: m.PlatformPage })))
+
+const Loading = () => {
+  const { t } = useI18n()
+  return (
+    <p className="loading" role="status">
+      {t('common.loading')}
+    </p>
+  )
+}
+const Pages = () => (
+  <Suspense fallback={<Loading />}>
+    <Outlet />
+  </Suspense>
+)
+
+/** Decides which part of the app a visitor may see. The server enforces it; this only avoids dead ends. */
+function Gate({ need }: { need: 'guest' | 'business' | 'platform' }) {
+  const { me, failed, refresh } = useSession()
+  const { t } = useI18n()
+  if (me === undefined) {
+    return failed ? (
+      <div className="center">
+        <Notice tone="bad" action={<Button variant="secondary" onClick={() => void refresh()}>{t('common.retry')}</Button>}>
+          {t('error.offline')}
+        </Notice>
+      </div>
+    ) : (
+      <Loading />
+    )
+  }
+  if (need === 'guest') return me ? <Navigate to="/" replace /> : <Outlet />
+  if (!me) return <Navigate to="/login" replace />
+  if (need === 'platform') return me.user.isPlatformAdmin ? <Pages /> : <Navigate to="/" replace />
+  if (!me.business || me.business.status === 'suspended') {
+    if (!me.business && me.user.isPlatformAdmin) return <Navigate to="/platform" replace />
+    return (
+      <div className="center">
+        <Logo />
+        <Notice tone="warn">{t(me.business ? 'error.business_suspended' : 'error.no_business')}</Notice>
+        <SignOut />
+      </div>
+    )
+  }
+  // A different business is a different app: remount everything.
+  return <Shell key={me.business.id} />
+}
+
+function NotFound() {
+  const { t } = useI18n()
+  return (
+    <div className="center">
+      <h1>{t('error.not_found')}</h1>
+      <ButtonLink to="/">{t('common.home')}</ButtonLink>
+    </div>
+  )
+}
+function Crash() {
+  const { t } = useI18n()
+  console.error(useRouteError())
+  return (
+    <div className="center">
+      <h1>{t('error.generic')}</h1>
+      <Button onClick={() => location.reload()}>{t('common.retry')}</Button>
+    </div>
+  )
+}
+
+const router = createBrowserRouter([
+  {
+    errorElement: <Crash />,
+    children: [
+      { path: '/q/:code', element: <QrLandingPage /> },
+      { path: '/u/:token', element: <PreferencesPage /> },
+      { path: '/f/:token', element: <FeedbackPage /> },
+      { path: '/invite/:token', element: <InvitePage /> },
+      {
+        element: <Gate need="guest" />,
+        children: [
+          { path: '/login', element: <LoginPage /> },
+          { path: '/signup', element: <SignupPage /> },
+        ],
+      },
+      { element: <Gate need="platform" />, children: [{ path: '/platform', element: <PlatformPage /> }] },
+      {
+        element: <Gate need="business" />,
+        children: [
+          {
+            element: <Pages />,
+            children: [
+              { path: '/', element: <OverviewPage /> },
+              { path: '/onboarding', element: <OnboardingPage /> },
+              { path: '/customers', element: <CustomersPage /> },
+              { path: '/customers/new', element: <NewCustomerPage /> },
+              { path: '/customers/import', element: <ImportPage /> },
+              { path: '/customers/import/:id', element: <ImportDetailPage /> },
+              { path: '/customers/:id', element: <CustomerPage /> },
+              { path: '/customers/:id/edit', element: <EditCustomerPage /> },
+              { path: '/growth', element: <GrowthPage /> },
+              { path: '/growth/segments', element: <SegmentsPage /> },
+              { path: '/growth/care', element: <CarePage /> },
+              { path: '/growth/feedback', element: <FeedbackListPage /> },
+              { path: '/campaigns', element: <CampaignsPage /> },
+              { path: '/campaigns/new', element: <NewCampaignPage /> },
+              { path: '/campaigns/templates', element: <TemplatesPage /> },
+              { path: '/campaigns/outbox', element: <OutboxPage /> },
+              { path: '/campaigns/:id', element: <CampaignPage /> },
+              { path: '/qr', element: <QrPage /> },
+              { path: '/settings/:section?', element: <SettingsPage /> },
+            ],
+          },
+        ],
+      },
+      { path: '*', element: <NotFound /> },
+    ],
+  },
+])
+
+export const App = () => <RouterProvider router={router} />

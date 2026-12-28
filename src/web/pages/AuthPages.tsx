@@ -1,0 +1,184 @@
+import { type FormEvent, type ReactNode } from 'react'
+import { Link, useNavigate, useParams } from 'react-router'
+import { BUSINESS_TYPES, COUNTRY_CODES, LANGUAGES, type Language } from '../../shared/constants'
+import { Logo } from '../components/Shell'
+import { Button, ErrorNotice, Load, SelectField, TextField } from '../components/ui'
+import { api } from '../lib/api'
+import { useAction, useApi } from '../lib/hooks'
+import { LANGUAGE_NAMES, useI18n } from '../lib/i18n'
+import { useSession } from '../lib/session'
+
+export const LanguagePicker = ({ value, onChange, languages = LANGUAGES }: { value: Language; onChange: (l: Language) => void; languages?: readonly Language[] }) => {
+  const { t } = useI18n()
+  return (
+    <select className="language" aria-label={t('common.language')} value={value} onChange={(e) => onChange(e.target.value as Language)}>
+      {languages.map((l) => (
+        <option key={l} value={l}>
+          {LANGUAGE_NAMES[l]}
+        </option>
+      ))}
+    </select>
+  )
+}
+
+export function AuthLayout({ title, children }: { title: string; children: ReactNode }) {
+  const { language, setLanguage, t } = useI18n()
+  return (
+    <div className="auth">
+      <div className="auth-brand">
+        <Logo />
+        <p>{t('brand.tagline')}</p>
+        <small>REVINZO by PT-GROUP</small>
+      </div>
+      <main className="auth-form">
+        <LanguagePicker value={language} onChange={setLanguage} />
+        <h1>{title}</h1>
+        {children}
+      </main>
+    </div>
+  )
+}
+
+const form = (e: FormEvent<HTMLFormElement>) => {
+  e.preventDefault()
+  return Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>
+}
+
+export function LoginPage() {
+  const { t } = useI18n()
+  const { refresh } = useSession()
+  const { busy, error, run } = useAction()
+  return (
+    <AuthLayout title={t('auth.signIn')}>
+      <form
+        className="stack"
+        onSubmit={(e) => {
+          const { email, password } = form(e)
+          void run(async () => {
+            await api.post('/auth/login', { email, password })
+            await refresh()
+          })
+        }}
+      >
+        <TextField label={t('field.email')} name="email" type="email" autoComplete="username" required />
+        <TextField label={t('field.password')} name="password" type="password" autoComplete="current-password" required />
+        <ErrorNotice error={error} />
+        <Button type="submit" busy={busy}>
+          {t('auth.signIn')}
+        </Button>
+        <p>
+          {t('auth.noAccount')} <Link to="/signup">{t('auth.signUp')}</Link>
+        </p>
+      </form>
+    </AuthLayout>
+  )
+}
+
+export function SignupPage() {
+  const { t, language } = useI18n()
+  const { refresh } = useSession()
+  const navigate = useNavigate()
+  const { busy, error, run } = useAction()
+  const names = new Intl.DisplayNames(language, { type: 'region' })
+  return (
+    <AuthLayout title={t('auth.signUp')}>
+      <form
+        className="stack"
+        onSubmit={(e) => {
+          const f = form(e)
+          void run(async () => {
+            await api.post('/auth/signup', {
+              userName: f.userName,
+              email: f.email,
+              password: f.password,
+              language,
+              business: { name: f.business, businessType: f.type, country: f.country, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Amsterdam', defaultLanguage: f.defaultLanguage },
+            })
+            await refresh()
+            await navigate('/onboarding')
+          })
+        }}
+      >
+        <TextField label={t('field.businessName')} name="business" autoComplete="organization" maxLength={100} required />
+        <div className="cols">
+          <SelectField label={t('field.businessType')} name="type">
+            {BUSINESS_TYPES.map((b) => (
+              <option key={b} value={b}>
+                {t(`businessType.${b}`)}
+              </option>
+            ))}
+          </SelectField>
+          <SelectField label={t('field.country')} name="country">
+            {COUNTRY_CODES.map((c) => (
+              <option key={c} value={c}>
+                {names.of(c)}
+              </option>
+            ))}
+          </SelectField>
+        </div>
+        <SelectField label={t('field.customerLanguage')} name="defaultLanguage" defaultValue={language}>
+          {LANGUAGES.map((l) => (
+            <option key={l} value={l}>
+              {LANGUAGE_NAMES[l]}
+            </option>
+          ))}
+        </SelectField>
+        <TextField label={t('field.yourName')} name="userName" autoComplete="name" maxLength={100} required />
+        <TextField label={t('field.email')} name="email" type="email" autoComplete="username" error={error?.fields.email} required />
+        <TextField label={t('field.password')} name="password" type="password" autoComplete="new-password" minLength={10} hint={t('auth.passwordHint')} required />
+        <ErrorNotice error={error} />
+        <Button type="submit" busy={busy}>
+          {t('auth.createBusiness')}
+        </Button>
+        <p>
+          {t('auth.haveAccount')} <Link to="/login">{t('auth.signIn')}</Link>
+        </p>
+      </form>
+    </AuthLayout>
+  )
+}
+
+export function InvitePage() {
+  const { token = '' } = useParams()
+  const { t, language } = useI18n()
+  const { refresh } = useSession()
+  const navigate = useNavigate()
+  const invitation = useApi<{ email: string; role: 'owner' | 'manager' | 'staff'; businessName: string; hasAccount: boolean }>(`/auth/invitations/${encodeURIComponent(token)}`)
+  const { busy, error, run } = useAction()
+  return (
+    <AuthLayout title={t('invite.title')}>
+      <Load {...invitation}>
+        {(inv) => (
+          <form
+            className="stack"
+            onSubmit={(e) => {
+              const { name, password } = form(e)
+              void run(async () => {
+                await api.post('/auth/invitations/accept', { token, name, password, language })
+                await refresh()
+                await navigate('/')
+              })
+            }}
+          >
+            <p>{t('invite.body', { business: inv.businessName, role: t(`role.${inv.role}`) })}</p>
+            <TextField label={t('field.email')} value={inv.email} autoComplete="username" readOnly />
+            {!inv.hasAccount && <TextField label={t('field.yourName')} name="name" autoComplete="name" maxLength={100} required />}
+            <TextField
+              label={t('field.password')}
+              name="password"
+              type="password"
+              autoComplete={inv.hasAccount ? 'current-password' : 'new-password'}
+              minLength={inv.hasAccount ? undefined : 10}
+              hint={t(inv.hasAccount ? 'invite.existing' : 'auth.passwordHint')}
+              required
+            />
+            <ErrorNotice error={error} />
+            <Button type="submit" busy={busy}>
+              {t('invite.accept')}
+            </Button>
+          </form>
+        )}
+      </Load>
+    </AuthLayout>
+  )
+}
