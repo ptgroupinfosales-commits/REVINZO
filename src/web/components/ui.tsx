@@ -190,12 +190,20 @@ export function Confirm({ title, body, confirm, danger, busy, error, onConfirm, 
   )
 }
 
-export const Tabs = ({ items, current }: { items: { to: string; label: string; key: string }[]; current: string }) => (
-  <nav className="tabs">
-    {items.map((i) => (
-      <Link key={i.key} to={i.to} aria-current={i.key === current ? 'page' : undefined}>
-        {i.label}
-      </Link>
-    ))}
-  </nav>
-)
+export function Tabs({ items, current }: { items: { to: string; label: string; key: string }[]; current: string }) {
+  const active = useRef<HTMLAnchorElement>(null)
+  // On a phone the tabs scroll sideways; keep the current one in view.
+  useEffect(() => {
+    // Braces matter: newer browsers return a promise here, which React would take for a cleanup function.
+    void active.current?.scrollIntoView({ block: 'nearest', inline: 'center' })
+  }, [current])
+  return (
+    <nav className="tabs">
+      {items.map((i) => (
+        <Link key={i.key} ref={i.key === current ? active : undefined} to={i.to} aria-current={i.key === current ? 'page' : undefined}>
+          {i.label}
+        </Link>
+      ))}
+    </nav>
+  )
+}

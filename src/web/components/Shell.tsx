@@ -69,7 +69,6 @@ export function Shell() {
       </aside>
       <main id="main" tabIndex={-1}>
         <div className="topbar">
-          <span className="topbar-business">{business.name}</span>
           <span className="sim" title={t('shell.simulatedHint')}>
             {t('shell.simulated')}
           </span>

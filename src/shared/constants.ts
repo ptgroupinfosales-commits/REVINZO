@@ -1,5 +1,7 @@
 export const LANGUAGES = ['vi', 'en', 'nl', 'sk'] as const
 export type Language = (typeof LANGUAGES)[number]
+/** For dates and numbers. Our market writes the day first, also in English. */
+export const LOCALES: Record<Language, string> = { vi: 'vi', en: 'en-GB', nl: 'nl', sk: 'sk' }
 
 export const CHANNELS = ['email', 'sms', 'whatsapp'] as const
 export type Channel = (typeof CHANNELS)[number]

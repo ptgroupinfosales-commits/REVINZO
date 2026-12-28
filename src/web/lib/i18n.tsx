@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { LANGUAGES, type Language } from '../../shared/constants'
+import { LANGUAGES, LOCALES, type Language } from '../../shared/constants'
 import { dictionaries, type MessageKey } from '../../shared/i18n'
 
 type Params = Record<string, string | number>
@@ -46,8 +46,8 @@ export function I18nProvider({ children }: { children: ReactNode }) {
         return fill(one ?? dict[key], params)
       },
       tx: (key, fallback) => lookup[key] ?? fallback ?? dict['error.generic'],
-      date: (iso, timeZone) => new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeZone }).format(new Date(iso)),
-      dateTime: (iso, timeZone) => new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(new Date(iso)),
+      date: (iso, timeZone) => new Intl.DateTimeFormat(LOCALES[language], { dateStyle: 'medium', timeZone }).format(new Date(iso)),
+      dateTime: (iso, timeZone) => new Intl.DateTimeFormat(LOCALES[language], { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(new Date(iso)),
     }
   }, [language, setLanguage])
   return <Context value={value}>{children}</Context>

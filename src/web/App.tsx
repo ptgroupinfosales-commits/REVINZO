@@ -5,7 +5,7 @@ import { Button, ButtonLink, Notice } from './components/ui'
 import { useI18n } from './lib/i18n'
 import { useSession } from './lib/session'
 import { InvitePage, LoginPage, SignupPage } from './pages/AuthPages'
-import { CustomerPage, CustomersPage, EditCustomerPage, ImportDetailPage, ImportPage, NewCustomerPage } from './pages/CustomerPages'
+import { CustomerPage, CustomersPage, DuplicatesPage, EditCustomerPage, ImportDetailPage, ImportPage, NewCustomerPage } from './pages/CustomerPages'
 import { OnboardingPage, OverviewPage } from './pages/OverviewPage'
 import { FeedbackPage, PreferencesPage, QrLandingPage } from './pages/PublicPages'
 
@@ -114,6 +114,7 @@ const router = createBrowserRouter([
               { path: '/onboarding', element: <OnboardingPage /> },
               { path: '/customers', element: <CustomersPage /> },
               { path: '/customers/new', element: <NewCustomerPage /> },
+              { path: '/customers/duplicates', element: <DuplicatesPage /> },
               { path: '/customers/import', element: <ImportPage /> },
               { path: '/customers/import/:id', element: <ImportDetailPage /> },
               { path: '/customers/:id', element: <CustomerPage /> },

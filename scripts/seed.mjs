@@ -80,7 +80,7 @@ function business({ name, type, services, staff, language, customers }) {
     if (i % 4 === 0) insert('customer_tags', { tenant_id: t, customer_id: id, tag: service.n.toLowerCase() })
     for (const d of visits) insert('appointments', { id: randomUUID(), tenant_id: t, customer_id: id, service_id: service.id, staff_id: pick(staffRows).id, start_at: iso(-d, 8 + Math.floor(random() * 8)), status: random() < 0.04 ? 'no_show' : 'completed', source: 'manual', created_at: iso(-d), updated_at: iso(-d) })
     if (kind === 'booked') insert('appointments', { id: randomUUID(), tenant_id: t, customer_id: id, service_id: service.id, staff_id: pick(staffRows).id, start_at: iso(3 + (i % 9), 10), status: 'booked', source: 'manual', created_at: iso(-3), updated_at: iso(-3) })
-    if (i % 3 !== 2) {
+    if (i % 5 !== 1) {
       insert('consent_events', { id: randomUUID(), tenant_id: t, customer_id: id, channel: 'email', purpose: 'marketing', action: 'granted', source: 'staff', evidence: 'Synthetic demo consent', created_at: first_seen })
       insert('consents', { tenant_id: t, customer_id: id, channel: 'email', purpose: 'marketing', status: 'granted', updated_at: first_seen })
     }

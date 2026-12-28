@@ -1,0 +1,54 @@
+import { expect, type Page } from '@playwright/test'
+
+export const PASSWORD = 'correct-horse-battery'
+export const ORIGIN = 'http://localhost:4173'
+let seq = 0
+export const unique = () => `${Date.now().toString(36)}${process.env.TEST_WORKER_INDEX ?? ''}x${++seq}`
+
+/** Same session as the page, so a test can set things up quickly and then use the real interface. */
+export async function api<T = Record<string, unknown>>(page: Page, method: 'GET' | 'POST' | 'PUT', path: string, data?: unknown): Promise<T> {
+  const me = await page.request.get('/api/auth/me')
+  const csrf = me.ok() ? ((await me.json()) as { csrfToken: string }).csrfToken : ''
+  const res = await page.request.fetch(`/api${path}`, { method, data, headers: { Origin: ORIGIN, 'X-CSRF-Token': csrf } })
+  expect(res.ok(), `${method} ${path}: ${res.status()} ${await res.text()}`).toBe(true)
+  return (await res.json()) as T
+}
+
+/** A fresh, onboarded salon. Quiet hours are off so results do not depend on the time of day. */
+export async function newBusiness(page: Page, name = 'Salon Test') {
+  const email = `owner-${unique()}@example.com`
+  await api(page, 'POST', '/auth/signup', {
+    userName: 'Olivia Owner',
+    email,
+    password: PASSWORD,
+    language: 'en',
+    business: { name, businessType: 'salon', country: 'NL', timezone: 'Europe/Amsterdam', defaultLanguage: 'en' },
+  })
+  await api(page, 'POST', '/business/onboarded')
+  const { settings } = await api<{ settings: { messaging: object } }>(page, 'GET', '/business/settings')
+  await api(page, 'PUT', '/business/settings', { ...settings, messaging: { ...settings.messaging, quietHoursEnabled: false } })
+  const { services } = await api<{ services: { id: string; name: string }[] }>(page, 'GET', '/business/catalog')
+  return { email, haircut: services.find((s) => s.name === 'Haircut')!.id }
+}
+
+export async function dueCustomer(page: Page, serviceId: string, firstName: string, { consent = true, booked = false } = {}) {
+  const email = `${firstName.toLowerCase()}-${unique()}@example.com`
+  const { id } = await api<{ id: string }>(page, 'POST', '/customers', { firstName, lastName: 'Example', email })
+  const visit = (days: number, status: string) =>
+    api(page, 'POST', `/customers/${id}/appointments`, { serviceId, startAt: new Date(Date.now() + days * 86_400_000).toISOString(), status })
+  await visit(-45, 'completed')
+  if (booked) await visit(5, 'booked')
+  if (consent) await api(page, 'POST', `/customers/${id}/consents`, { channel: 'email', purpose: 'marketing', action: 'granted', evidence: 'Signed form' })
+  return { id, email }
+}
+
+export async function signIn(page: Page, email: string) {
+  await page.goto('/login')
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password').fill(PASSWORD)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible()
+}
+
+export const noSidewaysScroll = async (page: Page) =>
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), page.url()).toBeLessThanOrEqual(0)

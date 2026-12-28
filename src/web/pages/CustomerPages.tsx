@@ -82,9 +82,12 @@ export function CustomersPage() {
             <Empty action={!search && !status && !tag && <ButtonLink to="/customers/new">{t('customers.add')}</ButtonLink>}>{t(search || status || tag ? 'customers.noMatch' : 'customers.none')}</Empty>
           ) : (
             <>
-              <p className="hint" role="status">
-                {t('customers.count', { n: d.total })}
-              </p>
+              <div className="list-head">
+                <p className="hint" role="status">
+                  {t('customers.count', { n: d.total })}
+                </p>
+                <Link to="/customers/duplicates">{t('customers.duplicates')}</Link>
+              </div>
               <ul className="list">
                 {d.customers.map((c) => (
                   <li key={c.id}>
@@ -94,11 +97,9 @@ export function CustomersPage() {
                           {c.firstName} {c.lastName}
                         </strong>
                         <small>{c.phone ?? c.email ?? t('customers.noContact')}</small>
+                        {c.retention.lastVisitAt && <small>{t('customers.lastVisit', { date: date(c.retention.lastVisitAt, business.timezone) })}</small>}
                       </span>
-                      <span className="list-side">
-                        <small>{c.retention.lastVisitAt ? t('customers.lastVisit', { date: date(c.retention.lastVisitAt, business.timezone) }) : t('status.no_visits')}</small>
-                        <StatusBadge status={c.retention.status} />
-                      </span>
+                      <StatusBadge status={c.retention.status} />
                     </Link>
                   </li>
                 ))}
@@ -115,6 +116,41 @@ export function CustomersPage() {
                 </div>
               )}
             </>
+          )
+        }
+      </Load>
+    </>
+  )
+}
+
+export function DuplicatesPage() {
+  const { t } = useI18n()
+  const data = useApi<{ groups: { value: string; members: { id: string; name: string }[] }[] }>('/customers/duplicates')
+  return (
+    <>
+      <PageHead title={t('customers.duplicates')} back={{ to: '/customers', label: t('nav.customers') }} />
+      <Load {...data}>
+        {(d) =>
+          d.groups.length === 0 ? (
+            <Empty>{t('customers.noDuplicates')}</Empty>
+          ) : (
+            <Card>
+              <p className="hint">{t('customers.duplicatesHint')}</p>
+              <ul className="rows">
+                {d.groups.map((g) => (
+                  <li key={g.value}>
+                    <strong>{g.value}</strong>
+                    <span className="actions">
+                      {g.members.map((m) => (
+                        <Link key={m.id} to={`/customers/${m.id}`}>
+                          {m.name}
+                        </Link>
+                      ))}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </Card>
           )
         }
       </Load>

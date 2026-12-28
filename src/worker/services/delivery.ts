@@ -1,5 +1,5 @@
 import type { CareKind, Channel, Language, Purpose } from '../../shared/constants'
-import { DAY_MS, HOUR_MS } from '../../shared/constants'
+import { DAY_MS, HOUR_MS, LOCALES } from '../../shared/constants'
 import type { ModuleKey } from '../../shared/modules'
 import { isActionable, quietUntil, RETRY_LIMIT, retryDelayMs, type Freshness } from '../../shared/domain/schedule'
 import { needsFreshData, segmentRulesSchema, type CustomerSnapshot } from '../../shared/domain/segments'
@@ -65,7 +65,7 @@ export async function renderMessage(
     booking_link: tenant.settings.contact.bookingUrl || (extra.qrCode ? `${env.PUBLIC_ORIGIN}/q/${extra.qrCode}` : ''),
     unsubscribe_link: unsubscribeUrl,
     appointment_time: extra.startAt
-      ? new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short', timeZone: tenant.timezone }).format(
+      ? new Intl.DateTimeFormat(LOCALES[language], { dateStyle: 'medium', timeStyle: 'short', timeZone: tenant.timezone }).format(
           new Date(extra.startAt),
         )
       : '',

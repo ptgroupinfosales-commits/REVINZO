@@ -172,6 +172,15 @@ describe('recommendations', () => {
     expect(by.Lost).toMatchObject({ action: 'ask_consent', channels: [], retention: { status: 'inactive' } })
   })
 
+  it('filters the customer list by return status', async () => {
+    const b = await createBusiness()
+    await createCustomer(b, { firstName: 'Due', visits: [45] })
+    await createCustomer(b, { firstName: 'Fresh' })
+    const list = async (status: string) => b.owner.ok('GET', `/customers?status=${status}`)
+    expect(await list('due')).toMatchObject({ total: 1, customers: [{ firstName: 'Due' }] })
+    expect(await list('no_visits')).toMatchObject({ total: 1, customers: [{ firstName: 'Fresh' }] })
+    expect((await list('booked')).total).toBe(0)
+  })
   it('counts only completed visits', async () => {
     const b = await createBusiness()
     await createCustomer(b, { visits: [5] })

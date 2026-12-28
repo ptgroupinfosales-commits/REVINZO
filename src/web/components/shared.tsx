@@ -130,8 +130,9 @@ export function RulesEditor({ rules, onChange }: { rules: SegmentRules; onChange
 
 export function ContentEditor({ content, onChange, channel }: { content: MessageContent; onChange: (c: MessageContent) => void; channel: Channel }) {
   const { t } = useI18n()
+  const { business } = useBusiness()
   const present = LANGUAGES.filter((l) => content[l])
-  const [chosen, setChosen] = useState<Language>(present[0] ?? 'en')
+  const [chosen, setChosen] = useState<Language>(business.defaultLanguage)
   const current = content[chosen] ? chosen : (present[0] ?? 'en')
   const text = content[current] ?? { subject: '', body: '' }
   const set = (change: Partial<typeof text>) => onChange({ ...content, [current]: { ...text, ...change } })

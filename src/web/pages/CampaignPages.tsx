@@ -236,6 +236,7 @@ function CampaignEditor({ id, initial, templates, segments, onSaved }: { id?: st
               <p className="hint">{t('campaign.matched', { n: result.matched })}</p>
               {Object.keys(result.excluded).length > 0 && (
                 <ul className="facts-list">
+                  <li>{t('campaign.leftOut')}</li>
                   {Object.entries(result.excluded).map(([reason, n]) => (
                     <li key={reason}>
                       {n} × {tx(`reason.${reason}`, t('reason.other'))}

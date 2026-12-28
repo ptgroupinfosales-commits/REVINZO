@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { LOCALES } from '../../shared/constants'
 import { useI18n } from '../lib/i18n'
 import type { Overview } from '../lib/types'
 
-const W = 640
 const H = 180
 const LEFT = 34
 const BOTTOM = 24
@@ -16,17 +16,26 @@ function niceMax(max: number): number {
 export function WeeklyVisits({ weeks, timezone }: { weeks: Overview['weeks']; timezone: string }) {
   const { t, language } = useI18n()
   const [active, setActive] = useState<number | null>(null)
+  // Drawn at its real size, so text stays readable on every screen.
+  const box = useRef<HTMLDivElement>(null)
+  const [W, setWidth] = useState(640)
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => entry && setWidth(Math.max(240, Math.round(entry.contentRect.width))))
+    observer.observe(box.current!)
+    return () => observer.disconnect()
+  }, [])
   const max = niceMax(Math.max(...weeks.map((w) => w.visits)))
   const slot = (W - LEFT) / weeks.length
   const bar = Math.min(24, slot * 0.6)
   const y = (v: number) => H - BOTTOM - (v / max) * (H - BOTTOM - 12)
-  const short = (iso: string) => new Intl.DateTimeFormat(language, { day: 'numeric', month: 'short', timeZone: timezone }).format(new Date(iso))
+  const short = (iso: string) => new Intl.DateTimeFormat(LOCALES[language], { day: 'numeric', month: 'short', timeZone: timezone }).format(new Date(iso))
   const shown = active === null ? null : weeks[active]
   return (
     <figure className="chart">
       <p className="chart-readout" aria-hidden="true">
         {shown ? `${short(shown.from)} – ${short(shown.to)}: ${t('overview.visitsCount', { n: shown.visits })}` : t('overview.chartHint')}
       </p>
+      <div ref={box}>
       <svg viewBox={`0 0 ${W} ${H}`} aria-hidden="true" onPointerLeave={() => setActive(null)}>
         {[0, max / 2, max].map((v) => (
           <g key={v}>
@@ -56,6 +65,7 @@ export function WeeklyVisits({ weeks, timezone }: { weeks: Overview['weeks']; ti
           )
         })}
       </svg>
+      </div>
       <details>
         <summary>{t('overview.asTable')}</summary>
         <table>

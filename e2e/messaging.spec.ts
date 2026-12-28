@@ -1,0 +1,156 @@
+import { expect, test } from '@playwright/test'
+import { api, dueCustomer, newBusiness, ORIGIN, unique } from './helpers'
+
+test('campaign: preview, approval, simulated delivery once, unsubscribe', async ({ page, browser }) => {
+  const { haircut } = await newBusiness(page)
+  await dueCustomer(page, haircut, 'Dora')
+  await dueCustomer(page, haircut, 'Nocon', { consent: false })
+  await dueCustomer(page, haircut, 'Booked', { booked: true })
+
+  await page.goto('/')
+  await expect(page.getByText('2 customers are due to return')).toBeVisible()
+  await page.goto('/growth')
+  await expect(page.getByRole('link', { name: 'Dora Example' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Booked Example' })).toHaveCount(0)
+  await expect(page.getByText('1 of 2 can receive offers')).toBeVisible()
+  await page.getByRole('link', { name: 'Create campaign' }).click()
+
+  await expect(page.getByText('1 can receive this')).toBeVisible()
+  await expect(page.getByText('1 × No consent')).toBeVisible()
+  await page.getByLabel('Message', { exact: true }).fill('Hello {{first_name}}, see you soon!')
+  await expect(page.locator('.message')).toContainText('Hello Dora, see you soon!')
+  await expect(page.locator('.message')).toContainText('Unsubscribe:')
+  await page.getByRole('button', { name: 'Submit for approval' }).click()
+
+  await expect(page.getByText('Waiting for approval')).toBeVisible()
+  await page.getByRole('button', { name: 'Approve' }).click()
+  await expect(page.getByRole('dialog')).toContainText('Goes to 1 customer by Email')
+  await page.getByRole('dialog').getByRole('button', { name: 'Approve' }).click()
+  await expect(page.getByText('Scheduled')).toBeVisible()
+  await page.getByRole('button', { name: 'Process queue now' }).click()
+  await expect(page.getByText('Sent (simulated)').first()).toBeVisible()
+  await expect(page.getByText('Completed', { exact: true })).toBeVisible()
+
+  // Running the queue again must not send anything twice.
+  await api(page, 'POST', '/campaigns/process')
+  const outbox = await api<{ messages: { id: string; status: string; customerId: string }[] }>(page, 'GET', '/campaigns/outbox')
+  expect(outbox.messages.map((m) => m.status)).toEqual(['sent'])
+
+  // The customer opens the link from the message, without an account.
+  const exported = JSON.stringify(await api(page, 'GET', `/customers/${outbox.messages[0]!.customerId}/export`))
+  const link = new RegExp(`${ORIGIN}/u/[^\\s"\\\\]+`).exec(exported)![0]
+  const context = await browser.newContext({ locale: 'en-GB' })
+  const visitor = await context.newPage()
+  await visitor.goto(link)
+  await visitor.getByRole('button', { name: 'Unsubscribe from everything' }).click()
+  await expect(visitor.getByText('You do not receive offers or reminders.')).toBeVisible()
+  await context.close()
+
+  await page.goto('/campaigns/new?audience=due')
+  await expect(page.getByText('0 can receive this')).toBeVisible()
+  await page.getByLabel('Name', { exact: true }).fill('Again')
+  await page.getByRole('button', { name: 'Submit for approval' }).click()
+  await expect(page.getByText('The draft was saved but not submitted.')).toBeVisible()
+})
+
+test('emergency stop blocks an approved campaign until the owner resumes', async ({ page }) => {
+  const { haircut } = await newBusiness(page)
+  await dueCustomer(page, haircut, 'Stella')
+  await page.goto('/campaigns/new?audience=due')
+  await expect(page.getByText('1 can receive this')).toBeVisible()
+  await page.getByRole('button', { name: 'Submit for approval' }).click()
+  await page.getByRole('button', { name: 'Approve' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Approve' }).click()
+
+  await page.getByRole('button', { name: 'Stop all sending' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Stop now' }).click()
+  await expect(page.getByText('Emergency stop is on.')).toBeVisible()
+  await page.getByRole('button', { name: 'Process queue now' }).click()
+  await expect(page.getByRole('button', { name: 'Process queue now' })).toBeEnabled()
+  const sent = async () => (await api<{ messages: { status: string }[] }>(page, 'GET', '/campaigns/outbox')).messages.filter((m) => m.status === 'sent').length
+  expect(await sent()).toBe(0)
+
+  await page.getByRole('button', { name: 'Resume sending' }).click()
+  await expect(page.getByText('Emergency stop is on.')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Process queue now' }).click()
+  await expect(page.getByText('Sent (simulated)').first()).toBeVisible()
+  expect(await sent()).toBe(1)
+})
+
+test('a scheduled campaign can be cancelled', async ({ page }) => {
+  const { haircut } = await newBusiness(page)
+  await dueCustomer(page, haircut, 'Carl')
+  await page.goto('/campaigns/new?audience=due')
+  await page.getByLabel('Send at').fill('2099-01-01T10:00')
+  await page.getByRole('button', { name: 'Submit for approval' }).click()
+  await page.getByRole('button', { name: 'Approve' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Approve' }).click()
+  await expect(page.getByText('Scheduled')).toBeVisible()
+  await expect(page.getByText('1 Jan 2099, 10:00')).toBeVisible()
+  await page.getByRole('button', { name: 'Cancel campaign' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel campaign' }).click()
+  await expect(page.getByText('Cancelled').first()).toBeVisible()
+})
+
+test('automatic messages start off and need an owner', async ({ page }) => {
+  await newBusiness(page)
+  await page.goto('/growth/care')
+  const card = page.locator('.card', { has: page.getByRole('heading', { name: 'Thank you' }) })
+  await expect(card.getByText('Off', { exact: true })).toBeVisible()
+  await card.getByRole('button', { name: 'Switch on' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Switch on' }).click()
+  await expect(card.getByText('On', { exact: true })).toBeVisible()
+  await card.getByRole('button', { name: 'Edit' }).click()
+  await card.getByLabel('Message', { exact: true }).fill('Changed text')
+  await card.getByRole('button', { name: 'Save' }).click()
+  await expect(card.getByText('Off', { exact: true })).toBeVisible()
+})
+
+test('old visit data blocks recommendations until a sync', async ({ page }) => {
+  await newBusiness(page)
+  await page.goto('/settings/sync')
+  await page.getByLabel('ABOOKBEAUTY (demo)').click()
+  await expect(page.getByText('No visit data received yet.')).toBeVisible()
+  await page.goto('/campaigns/new?audience=due')
+  await expect(page.getByText('Visit data is too old or missing.')).toBeVisible()
+  await page.goto('/settings/sync')
+  await page.getByRole('button', { name: 'Sync now' }).click()
+  await expect(page.getByText('Done', { exact: true })).toBeVisible()
+  await expect(page.getByText('No visit data received yet.')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Errors' }).click()
+  await expect(page.locator('.facts-list li').first()).toBeVisible()
+})
+
+test('QR check-in counts only after the team confirms it', async ({ page, browser }) => {
+  await newBusiness(page, 'Salon QR')
+  const { url } = await api<{ url: string }>(page, 'GET', '/qr')
+  const context = await browser.newContext({ locale: 'en-GB' })
+  const visitor = await context.newPage()
+  await visitor.goto(url)
+  await expect(visitor.getByRole('heading', { name: 'Welcome to Salon QR' })).toBeVisible()
+  const email = `quinn-${unique()}@example.com`
+  await visitor.getByLabel('First name').fill('Quinn')
+  await visitor.getByRole('textbox', { name: 'Email' }).fill(email)
+  await visitor.getByRole('checkbox', { name: 'Email' }).check()
+  await visitor.getByRole('button', { name: 'Check in' }).click()
+  await expect(visitor.getByText('Our team will confirm your check-in.')).toBeVisible()
+
+  await page.goto('/customers')
+  await expect(page.getByText('No customers yet.')).toBeVisible()
+  await page.goto('/qr')
+  await expect(page.getByText('Wants offers by Email')).toBeVisible()
+  await page.getByRole('button', { name: 'Add as customer' }).click()
+  await expect(page.getByText('No check-ins waiting.')).toBeVisible()
+  await page.goto('/customers')
+  await page.getByRole('link', { name: /Quinn/ }).click()
+  await expect(page.getByText('Given', { exact: true })).toBeVisible()
+
+  // Taking the page offline hides it; the printed address stays the same.
+  await page.goto('/qr')
+  await page.getByLabel('Page is online').uncheck()
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('Offline')).toBeVisible()
+  await visitor.reload()
+  await expect(visitor.getByText('Not found.')).toBeVisible()
+  await context.close()
+})
