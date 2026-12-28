@@ -3,7 +3,8 @@ import { Link, useNavigate, useParams } from 'react-router'
 import { BUSINESS_TYPES, COUNTRY_CODES, LANGUAGES, type Language } from '../../shared/constants'
 import { Logo } from '../components/Shell'
 import { CodeField, needsCode } from '../components/security'
-import { Button, ErrorNotice, Load, SelectField, TextField } from '../components/ui'
+import { MailboxHint } from '../components/email'
+import { Button, ErrorNotice, Load, Notice, SelectField, TextField } from '../components/ui'
 import { api } from '../lib/api'
 import { useAction, useApi } from '../lib/hooks'
 import { LANGUAGE_NAMES, useI18n } from '../lib/i18n'
@@ -72,6 +73,14 @@ export function LoginPage() {
           {t('auth.signIn')}
         </Button>
         <p>
+          <Link to="/forgot-password">{t('auth.forgot')}</Link>
+        </p>
+        {askCode && (
+          <p>
+            <Link to="/lost-code">{t('auth.lostCode')}</Link>
+          </p>
+        )}
+        <p>
           {t('auth.noAccount')} <Link to="/signup">{t('auth.signUp')}</Link>
         </p>
       </form>
@@ -81,10 +90,20 @@ export function LoginPage() {
 
 export function SignupPage() {
   const { t, language } = useI18n()
-  const { refresh } = useSession()
-  const navigate = useNavigate()
   const { busy, error, run } = useAction()
+  const [sent, setSent] = useState(false)
   const names = new Intl.DisplayNames(language, { type: 'region' })
+  if (sent) {
+    return (
+      <AuthLayout title={t('signup.check')}>
+        <div className="stack">
+          <Notice tone="good">{t('signup.sent')}</Notice>
+          <p>{t('signup.sentHint')}</p>
+          <MailboxHint />
+        </div>
+      </AuthLayout>
+    )
+  }
   return (
     <AuthLayout title={t('auth.signUp')}>
       <form
@@ -99,9 +118,7 @@ export function SignupPage() {
               language,
               business: { name: f.business, businessType: f.type, country: f.country, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Amsterdam', defaultLanguage: f.defaultLanguage },
             })
-            await refresh()
-            await navigate('/onboarding')
-          })
+          }).then(setSent)
         }}
       >
         <TextField label={t('field.businessName')} name="business" autoComplete="organization" maxLength={100} required />

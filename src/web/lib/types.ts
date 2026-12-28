@@ -6,7 +6,7 @@ import type { ModuleKey, ModuleStatus } from '../../shared/modules'
 import type { Permission } from '../../shared/permissions'
 
 export interface Me {
-  user: { id: string; email: string; name: string; language: Language; isPlatformAdmin: boolean }
+  user: { id: string; email: string; name: string; language: Language; isPlatformAdmin: boolean; twoStep: boolean; emailVerified: boolean }
   csrfToken: string
   businesses: { id: string; name: string; role: Role; status: string }[]
   business: null | {
@@ -61,7 +61,9 @@ export interface CustomerDetail {
     staffName: string | null
   }[]
   consents: { channel: Channel; purpose: Purpose; status: 'granted' | 'withdrawn'; updatedAt: string }[]
-  consentEvents: { channel: Channel; purpose: Purpose; action: 'granted' | 'withdrawn'; source: string; evidence: string; createdAt: string }[]
+  consentEvents: { channel: Channel; purpose: Purpose; action: 'granted' | 'withdrawn'; source: string; evidence: string; createdAt: string; confirmedAt: string | null }[]
+  /** Offers by email wait for the customer's own confirmation. */
+  consentRequest: { createdAt: string; expiresAt: string } | null
   messages: MessageSummary[]
   feedback: { rating: number; comment: string; createdAt: string }[]
 }

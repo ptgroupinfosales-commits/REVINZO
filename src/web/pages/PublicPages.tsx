@@ -181,7 +181,7 @@ export function PreferencesPage() {
   const { token = '' } = useParams()
   const { t } = useI18n()
   const page = useApi<{ businessName: string; language: Language; channel: Channel; marketing: Partial<Record<Channel, boolean>> }>(`/public/preferences/${encodeURIComponent(token)}`)
-  const [saved, setSaved] = useState(false)
+  const [saved, setSaved] = useState<{ pending: Channel[]; blocked: Channel[] } | null>(null)
   const { busy, error, run } = useAction()
   useSuggestedLanguage(page.data?.language)
   return (
@@ -190,9 +190,9 @@ export function PreferencesPage() {
         {(p) => {
           const save = (marketing: Partial<Record<Channel, boolean>>) =>
             void run(async () => {
-              await api.post('/public/preferences', { token, marketing })
+              setSaved(await api.post<{ pending: Channel[]; blocked: Channel[] }>('/public/preferences', { token, marketing }))
               page.reload()
-            }).then(setSaved)
+            })
           const channels = Object.entries(p.marketing) as [Channel, boolean][]
           return (
             <div className="stack-lg">
@@ -222,10 +222,46 @@ export function PreferencesPage() {
                 </Button>
               </form>
               <ErrorNotice error={error} />
-              {saved && !busy && <Notice tone="good">{t('common.saved')}</Notice>}
+              {saved && !busy && (
+                <>
+                  <Notice tone="good">{t('common.saved')}</Notice>
+                  {saved.pending.length > 0 && <Notice tone="warn">{t('prefs.pending')}</Notice>}
+                  {saved.blocked.length > 0 && <Notice tone="warn">{t('prefs.blocked', { channels: saved.blocked.map((c) => t(`channel.${c}`)).join(', ') })}</Notice>}
+                </>
+              )}
             </div>
           )
         }}
+      </Load>
+    </PublicLayout>
+  )
+}
+
+/** The link in the confirmation email. Opening it changes nothing; the button does. */
+export function ConsentPage() {
+  const { token = '' } = useParams()
+  const { t } = useI18n()
+  const page = useApi<{ businessName: string; language: Language }>(`/public/consent/${encodeURIComponent(token)}`)
+  const { busy, error, run } = useAction()
+  const [done, setDone] = useState(false)
+  useSuggestedLanguage(page.data?.language)
+  return (
+    <PublicLayout name={page.data?.businessName}>
+      <Load {...page}>
+        {(p) =>
+          done ? (
+            <Notice tone="good">{t('confirmConsent.done')}</Notice>
+          ) : (
+            <div className="stack-lg">
+              <h1>{t('confirmConsent.title', { business: p.businessName })}</h1>
+              <p>{t('confirmConsent.body')}</p>
+              <ErrorNotice error={error} />
+              <Button busy={busy} onClick={() => void run(() => api.post('/public/consent', { token })).then(setDone)}>
+                {t('confirmConsent.yes')}
+              </Button>
+            </div>
+          )
+        }
       </Load>
     </PublicLayout>
   )

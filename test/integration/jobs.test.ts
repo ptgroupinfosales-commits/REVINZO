@@ -1,12 +1,13 @@
 import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { QUERY_BUDGET, runScheduledJobs } from '../../src/worker/jobs'
+import { runScheduledJobs } from '../../src/worker/jobs'
 import type { Env } from '../../src/worker/env'
+import { limitsOf } from '../../src/worker/lib/limits'
 import { MockMessageProvider } from '../../src/worker/providers/mock-message-provider'
-import { approvedCampaign, content, createBusiness, createCustomer, deliveries, messages, type Business } from './helpers'
+import { approvedCampaign, content, createBusiness, createCustomer, deliveries, messages, serviceId, type Business } from './helpers'
 
 /** Counts every query, those of the provider included. */
-function counted() {
+function counted(plan = 'paid') {
   let n = 0
   const DB = new Proxy(env.DB, {
     get(db, key) {
@@ -15,10 +16,10 @@ function counted() {
       return typeof value === 'function' ? (value.bind(db) as unknown) : value
     },
   })
-  return { env: { ...env, DB } as Env, queries: () => n }
+  return { env: { ...env, DB, WORKER_PLAN: plan } as Env, queries: () => n }
 }
-async function tick(at = new Date()) {
-  const c = counted()
+async function tick(at = new Date(), plan = 'paid') {
+  const c = counted(plan)
   await runScheduledJobs(c.env, new MockMessageProvider(c.env.DB), at)
   return c.queries()
 }
@@ -57,7 +58,7 @@ describe('scheduled job', () => {
     for (let i = 1; i < 4; i++) queries.push(await tick(new Date(start + i * 60_000)))
     expect(await deliveries(big)).toBe(400)
     expect(Math.max(...queries)).toBeLessThan(1000)
-    expect(Math.max(...queries)).toBeGreaterThan(QUERY_BUDGET)
+    expect(Math.max(...queries)).toBeGreaterThan(limitsOf(env).queries)
     expect((await big.owner.ok('GET', '/campaigns')).campaigns[0].status).toBe('completed')
   })
 
@@ -89,6 +90,62 @@ describe('scheduled job', () => {
     for (let i = 1; i <= 5; i++) await tick(new Date(start + i * 60_000))
     expect(first).not.toBeNull()
     expect(await planned()).not.toBe(first)
+  })
+
+  it('does little per run on the free plan, continues, and still serves everyone', async () => {
+    const big = await createBusiness('Big')
+    const small = await createBusiness('Small')
+    await fill(big, 60)
+    await createCustomer(small)
+    await approvedCampaign(big)
+    await approvedCampaign(small)
+    const start = Date.now() + 1000
+    const queries: number[] = []
+    const after: number[] = []
+    for (let i = 0; i < 5; i++) {
+      queries.push(await tick(new Date(start + i * 60_000), 'free'))
+      after.push(await deliveries(big))
+      if (i === 1) expect(await deliveries(small)).toBe(1)
+    }
+    expect(Math.max(...queries)).toBeLessThan(150)
+    expect(after[0]).toBeLessThanOrEqual(20)
+    expect(after.at(-1)).toBe(60)
+  })
+
+  it('stops at the daily limit of the free plan and goes on the next day', async () => {
+    const b = await createBusiness()
+    await fill(b, 8)
+    await approvedCampaign(b)
+    const start = Date.now() + 1000
+    const limit = limitsOf({ ...env, WORKER_PLAN: 'free' } as Env).messagesPerDay
+    await env.DB.prepare('UPDATE platform_state SET message_day = ?, message_count = ?').bind(new Date(start).toISOString().slice(0, 10), limit - 5).run()
+    await tick(new Date(start), 'free')
+    expect(await deliveries(b)).toBe(5)
+    await tick(new Date(start + 60_000), 'free')
+    expect(await deliveries(b)).toBe(5)
+    await tick(new Date(start + 86_400_000), 'free')
+    expect(await deliveries(b)).toBe(8)
+  })
+
+  it('plans reminders to return page by page and continues where it stopped', async () => {
+    const b = await createBusiness()
+    await fill(b, 320)
+    const service = await serviceId(b)
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO appointments (id, tenant_id, customer_id, service_id, start_at, status, source, created_at, updated_at)
+         SELECT 'v-' || id, tenant_id, id, ?2, ?3, 'completed', 'manual', ?3, ?3 FROM customers WHERE tenant_id = ?1`,
+      ).bind(b.id, service, new Date(Date.now() - 45 * 86_400_000).toISOString()),
+      env.DB.prepare(`UPDATE care_rules SET enabled = 1, enabled_at = '2020-01-01' WHERE tenant_id = ? AND kind = 'rebook_reminder'`).bind(b.id),
+    ])
+    const planned = () => env.DB.prepare('SELECT COUNT(*) AS n FROM messages WHERE tenant_id = ?').bind(b.id).first<number>('n')
+    const start = Date.now() + 1000
+    const seen: unknown[] = []
+    for (let i = 0; i < 4; i++) {
+      await tick(new Date(start + i * 60_000), 'free')
+      seen.push(await planned())
+    }
+    expect(seen).toEqual([150, 300, 320, 320])
   })
 
   it('does not send while the business is stopped', async () => {

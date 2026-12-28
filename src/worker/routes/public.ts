@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import { CHANNELS, type Channel, type Language } from '../../shared/constants'
 import { normalizeEmail, normalizePhone } from '../../shared/domain/phone'
 import { CONSENT_TEXT, CONSENT_TEXT_VERSION } from '../../shared/presets'
-import { checkinSchema, feedbackSchema, optOutSchema, preferencesSchema } from '../../shared/schemas'
+import { checkinSchema, feedbackSchema, linkSchema, optOutSchema, preferencesSchema } from '../../shared/schemas'
 import { qrConfigSchema } from '../../shared/settings'
 import type { AppContext, Env, Tenant } from '../env'
 import { auditStatement } from '../lib/audit'
@@ -11,7 +11,8 @@ import { newId, readToken } from '../lib/crypto'
 import { ApiError, notFound } from '../lib/errors'
 import { limitByIp, rateLimit } from '../lib/rate-limit'
 import { readBody } from '../lib/util'
-import { addressHash, consentStatements, suppressStatement } from '../services/consent'
+import { addressHash, addressMark, consentStatements, suppressStatement } from '../services/consent'
+import { askConsent, confirmRequest, findRequest } from '../services/consent-requests'
 import { getCustomer, parseContact } from '../services/customers'
 
 /** No sign-in. Responses never reveal whether a person is a customer. */
@@ -97,11 +98,12 @@ publicRoutes.post('/qr/:code/opt-out', requireSameOrigin, async (c) => {
 
 // --- Preferences link in every marketing message ---
 
-async function readPreferencesToken(env: Env, token: string): Promise<{ tenant: Tenant; customerId: string; channel: Channel }> {
+async function readPreferencesToken(env: Env, token: string): Promise<{ tenant: Tenant; customerId: string; channel: Channel; address: string }> {
   const parts = await readToken(env.APP_SECRET, 'preferences', token)
   const tenant = parts && (await loadTenant(env, parts[0]!))
   if (!parts || !tenant) throw notFound()
-  return { tenant, customerId: parts[1]!, channel: parts[2] as Channel }
+  const merged = await env.DB.prepare('SELECT customer_id FROM customer_aliases WHERE tenant_id = ? AND old_id = ?').bind(tenant.id, parts[1]!).first<string>('customer_id')
+  return { tenant, customerId: merged ?? parts[1]!, channel: parts[2] as Channel, address: parts[3] ?? '' }
 }
 
 /** Only reads: link scanners that open every URL must not unsubscribe anyone. */
@@ -122,25 +124,44 @@ publicRoutes.get('/preferences/:token', async (c) => {
 publicRoutes.post('/preferences', requireSameOrigin, async (c) => {
   await limitByIp(c, 'preferences', 30, 600)
   const b = await readBody(c, preferencesSchema)
-  const { tenant, customerId } = await readPreferencesToken(c.env, b.token)
+  const { tenant, customerId, channel: through, address } = await readPreferencesToken(c.env, b.token)
   const customer = await getCustomer(c.env, tenant.id, customerId)
-  const statements = await Promise.all(
-    CHANNELS.filter((ch) => b.marketing[ch] !== undefined && (ch === 'email' ? customer.email : customer.phone)).map((channel) =>
-      consentStatements(c.env, {
-        tenantId: tenant.id,
-        customerId,
-        contact: customer,
-        channel,
-        purpose: 'marketing',
-        action: b.marketing[channel] ? 'granted' : 'withdrawn',
-        source: 'preferences_page',
-        evidence: 'preferences_link',
-      }),
-    ),
+  const wanted = CHANNELS.filter((ch) => b.marketing[ch] !== undefined && (ch === 'email' ? customer.email : customer.phone))
+  const change = { tenant, customer, source: 'preferences_page' as const, evidence: 'preferences_link' }
+  const withdrawn = await Promise.all(
+    wanted
+      .filter((ch) => !b.marketing[ch])
+      .map((channel) => consentStatements(c.env, { tenantId: tenant.id, customerId, contact: customer, channel, purpose: 'marketing', action: 'withdrawn', source: change.source, evidence: change.evidence })),
   )
+  // A link that came by SMS or WhatsApp proves the number, as long as it is still the same one. Email is confirmed by email.
+  const proven = through !== 'email' && customer.phone && (await addressMark(c.env, tenant.id, customer.phone)) === address
+  const asked = await askConsent(c.env, { ...change, channels: wanted.filter((ch) => b.marketing[ch]), proven: proven ? ['sms', 'whatsapp'] : [] })
+  const statements = [...withdrawn.flat(), ...asked.statements]
   if (statements.length) {
-    await c.env.DB.batch([...statements.flat(), auditStatement(c.env.DB, { tenantId: tenant.id, actorType: 'public', action: 'consent.preferences_changed', targetType: 'customer', targetId: customerId })])
+    await c.env.DB.batch([...statements, auditStatement(c.env.DB, { tenantId: tenant.id, actorType: 'public', action: 'consent.preferences_changed', targetType: 'customer', targetId: customerId })])
   }
+  c.executionCtx.waitUntil(asked.notify())
+  return c.json({ ok: true, pending: asked.pending, blocked: asked.blocked })
+})
+
+// --- Confirming consent from the mailbox ---
+
+/** Only reads: programs that open every link in an email must not confirm anything. */
+publicRoutes.get('/consent/:token', async (c) => {
+  await limitByIp(c, 'public-read', 120, 60)
+  const request = await findRequest(c.env, c.req.param('token'))
+  const tenant = request && (await loadTenant(c.env, request.tenant_id))
+  if (!request || !tenant) throw new ApiError(404, 'link_invalid')
+  const customer = await getCustomer(c.env, tenant.id, request.customer_id)
+  const language = customer.language ?? tenant.defaultLanguage
+  return c.json({ businessName: tenant.name, language })
+})
+
+publicRoutes.post('/consent', requireSameOrigin, async (c) => {
+  await limitByIp(c, 'preferences', 30, 600)
+  const request = await findRequest(c.env, (await readBody(c, linkSchema)).token)
+  if (!request) throw new ApiError(404, 'link_invalid')
+  await confirmRequest(c.env, request, await getCustomer(c.env, request.tenant_id, request.customer_id))
   return c.json({ ok: true })
 })
 

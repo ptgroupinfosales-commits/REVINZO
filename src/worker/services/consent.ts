@@ -15,6 +15,9 @@ export const addressFor = (channel: Channel, c: Contact): string | null => (chan
 export const addressHash = (env: Env, tenantId: string, address: string): Promise<string> =>
   hmac(env.APP_SECRET, 'suppression', `${tenantId}:${address}`)
 
+/** Short form for links: shows which address a message was delivered to without containing it. */
+export const addressMark = async (env: Env, tenantId: string, address: string): Promise<string> => (await addressHash(env, tenantId, address)).slice(0, 16)
+
 export interface ConsentChange {
   tenantId: string
   customerId: string
@@ -25,33 +28,42 @@ export interface ConsentChange {
   source: ConsentSource
   evidence: string
   actorId?: string | null
+  /** When the customer proved from the address itself that they want this. Only this ends an earlier opt-out. */
+  confirmedAt?: string
 }
 
-/** Evidence, current state, suppression list and queued messages change together in one transaction. */
+/**
+ * Evidence, current state, suppression list and queued messages change together in one transaction.
+ * An unconfirmed "yes" to marketing does nothing when the person opted out before. That is checked in SQL, so an opt-out
+ * that arrives at the same moment wins.
+ */
 export async function consentStatements(env: Env, change: ConsentChange): Promise<D1PreparedStatement[]> {
   const at = new Date().toISOString()
-  const { tenantId, customerId, channel, purpose, action } = change
+  const { tenantId, customerId, channel, purpose, action, confirmedAt = null } = change
+  const address = addressFor(channel, change.contact)
+  const hash = purpose === 'marketing' && address ? await addressHash(env, tenantId, address) : null
+  const guarded = purpose === 'marketing' && action === 'granted' && !confirmedAt
+  const allowed = guarded
+    ? `NOT EXISTS (SELECT 1 FROM consents k WHERE k.tenant_id = ?1 AND k.customer_id = ?2 AND k.channel = ?3 AND k.purpose = ?4 AND k.status = 'withdrawn')
+       AND NOT EXISTS (SELECT 1 FROM suppressions s WHERE s.tenant_id = ?1 AND s.channel = ?3 AND s.address_hash = ?7)`
+    : '?7 IS NULL OR 1'
   const statements = [
     env.DB.prepare(
-      `INSERT INTO consent_events (id, tenant_id, customer_id, channel, purpose, action, source, evidence, actor_user_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(newId(), tenantId, customerId, channel, purpose, action, change.source, change.evidence, change.actorId ?? null, at),
+      `INSERT INTO consent_events (id, tenant_id, customer_id, channel, purpose, action, source, evidence, actor_user_id, created_at, confirmed_at)
+       SELECT ?8, ?1, ?2, ?3, ?4, ?5, ?9, ?10, ?11, ?6, ?12 WHERE ${allowed}`,
+    ).bind(tenantId, customerId, channel, purpose, action, at, hash, newId(), change.source, change.evidence, change.actorId ?? null, confirmedAt),
     env.DB.prepare(
-      `INSERT INTO consents (tenant_id, customer_id, channel, purpose, status, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+      `INSERT INTO consents (tenant_id, customer_id, channel, purpose, status, updated_at) SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE ${allowed}
        ON CONFLICT (tenant_id, customer_id, channel, purpose) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at`,
-    ).bind(tenantId, customerId, channel, purpose, action, at),
+    ).bind(tenantId, customerId, channel, purpose, action, at, hash),
   ]
-  const address = addressFor(channel, change.contact)
-  if (purpose === 'marketing' && address) {
-    const hash = await addressHash(env, tenantId, address)
-    if (action === 'withdrawn') statements.push(suppressStatement(env, tenantId, channel, hash, 'unsubscribe'))
-    else if (change.source !== 'import') {
-      // A new, evidenced opt-in ends an earlier opt-out. A bulk import never does, and a manual block stays.
-      statements.push(
-        env.DB.prepare(
-          `DELETE FROM suppressions WHERE tenant_id = ? AND channel = ? AND address_hash = ? AND reason <> 'manual'`,
-        ).bind(tenantId, channel, hash),
-      )
+  if (hash) {
+    if (action === 'withdrawn') {
+      statements.push(suppressStatement(env, tenantId, channel, hash, 'unsubscribe'))
+      if (channel === 'email') statements.push(env.DB.prepare('DELETE FROM consent_requests WHERE tenant_id = ? AND customer_id = ?').bind(tenantId, customerId))
+    } else if (confirmedAt) {
+      // A block set by the business stays.
+      statements.push(env.DB.prepare(`DELETE FROM suppressions WHERE tenant_id = ? AND channel = ? AND address_hash = ? AND reason <> 'manual'`).bind(tenantId, channel, hash))
     }
   }
   if (action === 'withdrawn') {
@@ -91,7 +103,9 @@ export async function contactChangeStatements(
   if (before.email !== after.email) channels.push('email')
   if (before.phone !== after.phone) channels.push('sms', 'whatsapp')
   const at = new Date().toISOString()
-  return channels.flatMap((channel) => [
+  // A link sent to the old address must not count for the new one.
+  const requests = channels.includes('email') ? [env.DB.prepare('DELETE FROM consent_requests WHERE tenant_id = ? AND customer_id = ?').bind(tenantId, customerId)] : []
+  return requests.concat(channels.flatMap((channel) => [
     env.DB.prepare(
       `INSERT INTO consent_events (id, tenant_id, customer_id, channel, purpose, action, source, evidence, actor_user_id, created_at)
        SELECT ?, tenant_id, customer_id, channel, purpose, 'withdrawn', ?, 'contact_detail_changed', ?, ?
@@ -100,7 +114,7 @@ export async function contactChangeStatements(
     env.DB.prepare(
       `DELETE FROM consents WHERE tenant_id = ? AND customer_id = ? AND channel = ? AND purpose = 'marketing' AND status = 'granted'`,
     ).bind(tenantId, customerId, channel),
-  ])
+  ]))
 }
 
 export interface ConsentState {

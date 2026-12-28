@@ -478,9 +478,10 @@ function PrivacySettings() {
               max={120}
               onChange={(n) => {
                 setMonths(n)
-                set({ ...s, privacy: { customerRetentionMonths: n } })
+                set({ ...s, privacy: { ...s.privacy, customerRetentionMonths: n } })
               }}
             />
+            <Check checked={s.privacy.doubleOptIn} onChange={(e) => set({ ...s, privacy: { ...s.privacy, doubleOptIn: e.target.checked } })} label={t('privacy.doubleOptIn')} hint={t('privacy.doubleOptInHint')} />
             {months > 0 && !preview.loading && preview.data && <Notice tone={preview.data.customers > 0 ? 'bad' : 'neutral'}>{t('privacy.preview', { n: preview.data.customers })}</Notice>}
           </>
         )}

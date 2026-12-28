@@ -10,6 +10,7 @@ import { newId } from '../lib/crypto'
 import { ApiError, notFound } from '../lib/errors'
 import { readBody } from '../lib/util'
 import { consentStatements } from '../services/consent'
+import { askConsent } from '../services/consent-requests'
 import {
   assertInTenant,
   eraseCustomer,
@@ -172,16 +173,17 @@ customers.get('/:id', allow('customers.read'), async (c) => {
   const t = c.get('tenant')
   const id = c.req.param('id')
   const row = await getCustomer(c.env, t.id, id)
-  const [appointments, consents, events, messages, feedback] = await c.env.DB.batch([
+  const [appointments, consents, events, messages, feedback, requests] = await c.env.DB.batch([
     c.env.DB.prepare(
       `SELECT a.id, a.start_at AS startAt, a.status, a.source, a.service_id AS serviceId, a.staff_id AS staffId, s.name AS serviceName, m.name AS staffName FROM appointments a
        LEFT JOIN services s ON s.tenant_id = a.tenant_id AND s.id = a.service_id LEFT JOIN staff_members m ON m.tenant_id = a.tenant_id AND m.id = a.staff_id
        WHERE a.tenant_id = ? AND a.customer_id = ? ORDER BY a.start_at DESC LIMIT 200`,
     ).bind(t.id, id),
     c.env.DB.prepare('SELECT channel, purpose, status, updated_at AS updatedAt FROM consents WHERE tenant_id = ? AND customer_id = ?').bind(t.id, id),
-    c.env.DB.prepare('SELECT channel, purpose, action, source, evidence, created_at AS createdAt FROM consent_events WHERE tenant_id = ? AND customer_id = ? ORDER BY created_at DESC LIMIT 50').bind(t.id, id),
+    c.env.DB.prepare('SELECT channel, purpose, action, source, evidence, created_at AS createdAt, confirmed_at AS confirmedAt FROM consent_events WHERE tenant_id = ? AND customer_id = ? ORDER BY created_at DESC LIMIT 50').bind(t.id, id),
     c.env.DB.prepare('SELECT id, kind, channel, status, reason, subject, created_at AS createdAt FROM messages WHERE tenant_id = ? AND customer_id = ? ORDER BY created_at DESC LIMIT 50').bind(t.id, id),
     c.env.DB.prepare('SELECT rating, comment, created_at AS createdAt FROM feedback WHERE tenant_id = ? AND customer_id = ? ORDER BY created_at DESC').bind(t.id, id),
+    c.env.DB.prepare('SELECT created_at AS createdAt, expires_at AS expiresAt FROM consent_requests WHERE tenant_id = ? AND customer_id = ? AND expires_at > ?').bind(t.id, id, new Date().toISOString()),
   ])
   const [snapshot] = await loadSnapshots(c.env, t, new Date(), [id])
   return c.json({
@@ -189,6 +191,7 @@ customers.get('/:id', allow('customers.read'), async (c) => {
     appointments: appointments!.results,
     consents: consents!.results,
     consentEvents: events!.results,
+    consentRequest: requests!.results[0] ?? null,
     messages: messages!.results,
     feedback: feedback!.results,
   })
@@ -234,21 +237,30 @@ customers.get('/:id/export', allow('customers.export'), async (c) => {
 
 customers.post('/:id/consents', allow('consent.write'), async (c) => {
   const body = await readBody(c, consentChangeSchema)
-  const t = c.get('tenant').id
+  const tenant = c.get('tenant')
+  const t = tenant.id
   const customer = await getCustomer(c.env, t, c.req.param('id'))
   if (body.action === 'granted' && !(body.channel === 'email' ? customer.email : customer.phone)) throw new ApiError(409, 'no_address_for_channel')
+  const asked =
+    body.action === 'granted' && body.purpose === 'marketing'
+      ? await askConsent(c.env, { tenant, customer, channels: [body.channel], source: 'staff', evidence: body.evidence, actorId: c.get('user').id })
+      : null
+  if (asked?.blocked.length) throw new ApiError(409, 'opted_out_by_customer')
+  if (asked && !asked.statements.length) return c.json({ ok: true, pending: false })
+  const pending = (asked?.pending.length ?? 0) > 0
   await c.env.DB.batch([
-    ...(await consentStatements(c.env, { tenantId: t, customerId: customer.id, contact: customer, source: 'staff', actorId: c.get('user').id, ...body })),
+    ...(asked?.statements ?? (await consentStatements(c.env, { tenantId: t, customerId: customer.id, contact: customer, source: 'staff', actorId: c.get('user').id, ...body }))),
     auditStatement(c.env.DB, {
       tenantId: t,
       actorId: c.get('user').id,
-      action: `consent.${body.action}`,
+      action: pending ? 'consent.requested' : `consent.${body.action}`,
       targetType: 'customer',
       targetId: customer.id,
       metadata: { channel: body.channel, purpose: body.purpose },
     }),
   ])
-  return c.json({ ok: true })
+  if (asked) c.executionCtx.waitUntil(asked.notify())
+  return c.json({ ok: true, pending })
 })
 
 const checkCompleted = (a: { startAt: string; status: string }) => {

@@ -9,6 +9,7 @@ import { auditStatement } from '../lib/audit'
 import { allow, requireModule } from '../lib/auth'
 import { newId } from '../lib/crypto'
 import { ApiError, notFound } from '../lib/errors'
+import { countMessages, limitsOf, messagesLeftToday } from '../lib/limits'
 import { readBody } from '../lib/util'
 import { MockMessageProvider } from '../providers/mock-message-provider'
 import { buildAudience } from '../services/audience'
@@ -232,8 +233,11 @@ campaigns.post('/:id/cancel', allow('campaigns.write'), async (c) => {
 campaigns.post('/process', allow('campaigns.write'), async (c) => {
   const t = c.get('tenant')
   const now = new Date()
-  if (c.get('modules').care && !t.sendingPaused) await planCare(c.env, t, now, true)
-  return c.json(await processTenant(c.env, t, c.get('modules'), new MockMessageProvider(c.env.DB), now, 100))
+  const limits = limitsOf(c.env)
+  if (c.get('modules').care && !t.sendingPaused) await planCare(c.env, t, now, { after: '', size: limits.customers })
+  const summary = await processTenant(c.env, t, c.get('modules'), new MockMessageProvider(c.env.DB), now, Math.min(limits.manual, await messagesLeftToday(c.env, now)))
+  if (summary.claimed) await countMessages(c.env, now, summary.claimed)
+  return c.json(summary)
 })
 
 // --- Outbox and templates ---

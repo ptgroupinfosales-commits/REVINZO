@@ -14,8 +14,19 @@ export async function api<T = Record<string, unknown>>(page: Page, method: 'GET'
   return (await res.json()) as T
 }
 
+/** Follows the link in the newest simulated email, which leaves shortly after the answer. */
+export async function mailLink(page: Page, email: string, path: string): Promise<string> {
+  let link: string | undefined
+  await expect(async () => {
+    const { emails } = await api<{ emails: { recipient: string; body: string }[] }>(page, 'GET', '/dev/mailbox')
+    link = emails.filter((m) => m.recipient === email).map((m) => m.body.match(new RegExp(`/${path}/[\\w-]+`))?.[0]).find(Boolean)
+    expect(link).toBeTruthy()
+  }).toPass({ timeout: 10_000 })
+  return link!
+}
+
 /** A fresh, onboarded salon. Quiet hours are off so results do not depend on the time of day. */
-export async function newBusiness(page: Page, name = 'Salon Test') {
+export async function newBusiness(page: Page, name = 'Salon Test', { doubleOptIn = false } = {}) {
   const email = `owner-${unique()}@example.com`
   await api(page, 'POST', '/auth/signup', {
     userName: 'Olivia Owner',
@@ -24,9 +35,10 @@ export async function newBusiness(page: Page, name = 'Salon Test') {
     language: 'en',
     business: { name, businessType: 'salon', country: 'NL', timezone: 'Europe/Amsterdam', defaultLanguage: 'en' },
   })
+  await api(page, 'POST', '/auth/signup/confirm', { token: (await mailLink(page, email, 'confirm-signup')).split('/').at(-1), password: PASSWORD })
   await api(page, 'POST', '/business/onboarded')
-  const { settings } = await api<{ settings: { messaging: object } }>(page, 'GET', '/business/settings')
-  await api(page, 'PUT', '/business/settings', { ...settings, messaging: { ...settings.messaging, quietHoursEnabled: false } })
+  const { settings } = await api<{ settings: { messaging: object; privacy: object } }>(page, 'GET', '/business/settings')
+  await api(page, 'PUT', '/business/settings', { ...settings, messaging: { ...settings.messaging, quietHoursEnabled: false }, privacy: { ...settings.privacy, doubleOptIn } })
   const { services } = await api<{ services: { id: string; name: string }[] }>(page, 'GET', '/business/catalog')
   return { email, haircut: services.find((s) => s.name === 'Haircut')!.id }
 }

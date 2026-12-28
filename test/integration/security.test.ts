@@ -1,18 +1,7 @@
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import { totpCode } from '../../src/worker/lib/totp'
-import { addMember, Client, createBusiness, createCustomer, approvedCampaign, daysFromNow, expectCode, grant, messages, PASSWORD, run, type Business } from './helpers'
-
-const step = () => Math.floor(Date.now() / 30_000)
-const emailOf = async (c: Client) => (await c.ok('GET', '/auth/me')).user.email as string
-const login = (email: string, code?: string, password = PASSWORD) => new Client().post('/auth/login', { email, password, code })
-
-async function withTwoStep(b: Business) {
-  const { secret, uri } = await b.owner.ok('POST', '/auth/two-step/setup', { password: PASSWORD })
-  // An older code leaves the current one free for the test itself.
-  const { recoveryCodes } = await b.owner.ok('POST', '/auth/two-step/enable', { code: await totpCode(secret, step() - 1) })
-  return { secret: secret as string, uri: uri as string, recoveryCodes: recoveryCodes as string[], email: await emailOf(b.owner) }
-}
+import { addMember, Client, createBusiness, createCustomer, approvedCampaign, daysFromNow, emailOf, expectCode, grant, login, messages, PASSWORD, run, step, withTwoStep, type Business } from './helpers'
 
 describe('two-step sign-in', () => {
   it('matches the published test vectors', async () => {

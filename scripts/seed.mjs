@@ -36,7 +36,7 @@ const hash = (password) => {
 }
 const user = (email, name, admin = 0) => {
   const id = randomUUID()
-  insert('users', { id, email, name, password_hash: hash(PASSWORD), language: 'en', is_platform_admin: admin, created_at: iso(-200), updated_at: iso(-200) })
+  insert('users', { id, email, name, password_hash: hash(PASSWORD), language: 'en', is_platform_admin: admin, email_verified_at: iso(-200), created_at: iso(-200), updated_at: iso(-200) })
   return id
 }
 
@@ -119,4 +119,4 @@ console.log(`Demo data added (invented people only). Password for every account:
   manager@example.com  manager of Studio Demo
   staff@example.com    staff of Studio Demo
   nails@example.com    owner of Nails Demo
-  admin@example.com    platform administrator`)
+  admin@example.com    platform administrator (asks you to set up two-step sign-in first)`)

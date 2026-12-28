@@ -22,6 +22,11 @@ export const setSignedOutHandler = (fn: () => void): void => {
   onSignedOut = fn
 }
 
+let onTestAccess: () => void = () => undefined
+export const setTestAccessHandler = (fn: () => void): void => {
+  onTestAccess = fn
+}
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response
   try {
@@ -41,6 +46,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   if (!res.ok) {
     const failure = new ApiFailure(res.status, data?.error?.code ?? 'internal_error', data?.error?.details)
     if (failure.code === 'not_signed_in') onSignedOut()
+    if (failure.code === 'test_access_required') onTestAccess()
     throw failure
   }
   return data as T

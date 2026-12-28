@@ -1,13 +1,23 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { createBrowserRouter, Navigate, Outlet, RouterProvider, useRouteError } from 'react-router'
 import { Logo, Shell, SignOut } from './components/Shell'
 import { Button, ButtonLink, Notice } from './components/ui'
 import { useI18n } from './lib/i18n'
 import { useSession } from './lib/session'
+import { setTestAccessHandler } from './lib/api'
 
 const InvitePage = lazy(() => import('./pages/AuthPages').then((m) => ({ default: m.InvitePage })))
 const LoginPage = lazy(() => import('./pages/AuthPages').then((m) => ({ default: m.LoginPage })))
 const SignupPage = lazy(() => import('./pages/AuthPages').then((m) => ({ default: m.SignupPage })))
+const emailPage = (name: Exclude<keyof typeof import('./pages/EmailPages'), 'default'>) => lazy(() => import('./pages/EmailPages').then((m) => ({ default: m[name] })))
+const ConfirmSignupPage = emailPage('ConfirmSignupPage')
+const ForgotPasswordPage = emailPage('ForgotPasswordPage')
+const ResetPasswordPage = emailPage('ResetPasswordPage')
+const VerifyEmailPage = emailPage('VerifyEmailPage')
+const LostCodePage = emailPage('LostCodePage')
+const RecoverPage = emailPage('RecoverPage')
+const MailboxPage = emailPage('MailboxPage')
+const TestAccessPage = emailPage('TestAccessPage')
 const CustomerPage = lazy(() => import('./pages/CustomerPages').then((m) => ({ default: m.CustomerPage })))
 const CustomersPage = lazy(() => import('./pages/CustomerPages').then((m) => ({ default: m.CustomersPage })))
 const DuplicatesPage = lazy(() => import('./pages/CustomerPages').then((m) => ({ default: m.DuplicatesPage })))
@@ -18,6 +28,7 @@ const NewCustomerPage = lazy(() => import('./pages/CustomerPages').then((m) => (
 const OnboardingPage = lazy(() => import('./pages/OverviewPage').then((m) => ({ default: m.OnboardingPage })))
 const OverviewPage = lazy(() => import('./pages/OverviewPage').then((m) => ({ default: m.OverviewPage })))
 const FeedbackPage = lazy(() => import('./pages/PublicPages').then((m) => ({ default: m.FeedbackPage })))
+const ConsentPage = lazy(() => import('./pages/PublicPages').then((m) => ({ default: m.ConsentPage })))
 const PreferencesPage = lazy(() => import('./pages/PublicPages').then((m) => ({ default: m.PreferencesPage })))
 const QrLandingPage = lazy(() => import('./pages/PublicPages').then((m) => ({ default: m.QrLandingPage })))
 const CampaignsPage = lazy(() => import('./pages/CampaignPages').then((m) => ({ default: m.CampaignsPage })))
@@ -46,6 +57,13 @@ const Pages = () => (
     <Outlet />
   </Suspense>
 )
+
+/** On TEST everything waits for the code of the testers, public pages included. */
+function Root() {
+  const [closed, setClosed] = useState(false)
+  useEffect(() => setTestAccessHandler(() => setClosed(true)), [])
+  return <Suspense fallback={<Loading />}>{closed ? <TestAccessPage /> : <Outlet />}</Suspense>
+}
 
 /** Decides which part of the app a visitor may see. The server enforces it; this only avoids dead ends. */
 function Gate({ need }: { need: 'guest' | 'business' | 'platform' }) {
@@ -101,6 +119,7 @@ function Crash() {
 
 const router = createBrowserRouter([
   {
+    element: <Root />,
     errorElement: <Crash />,
     children: [
       {
@@ -109,7 +128,15 @@ const router = createBrowserRouter([
           { path: '/q/:code', element: <QrLandingPage /> },
           { path: '/u/:token', element: <PreferencesPage /> },
           { path: '/f/:token', element: <FeedbackPage /> },
+          { path: '/c/:token', element: <ConsentPage /> },
           { path: '/invite/:token', element: <InvitePage /> },
+          { path: '/confirm-signup/:token', element: <ConfirmSignupPage /> },
+          { path: '/forgot-password', element: <ForgotPasswordPage /> },
+          { path: '/reset-password/:token', element: <ResetPasswordPage /> },
+          { path: '/verify-email/:token', element: <VerifyEmailPage /> },
+          { path: '/lost-code', element: <LostCodePage /> },
+          { path: '/recover/:token', element: <RecoverPage /> },
+          { path: '/mailbox', element: <MailboxPage /> },
         ],
       },
       {

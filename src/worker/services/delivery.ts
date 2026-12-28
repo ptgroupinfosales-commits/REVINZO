@@ -9,7 +9,7 @@ import type { Env, Tenant } from '../env'
 import { randomToken, signToken } from '../lib/crypto'
 import { log } from '../lib/log'
 import type { MessageProvider } from '../providers/message-provider'
-import { addressFor, addressHash, contactBlock, loadConsentState, type ConsentState } from './consent'
+import { addressFor, addressHash, addressMark, contactBlock, loadConsentState, type ConsentState } from './consent'
 import { loadFreshness, loadSnapshots } from './snapshots'
 
 const LEASE_MS = 2 * 60_000
@@ -52,14 +52,15 @@ export async function renderMessage(
   env: Env,
   tenant: Tenant,
   content: MessageContent,
-  customer: { id: string; firstName: string; language: Language | null },
+  customer: { id: string; firstName: string; language: Language | null; phone?: string | null },
   channel: Channel,
   purpose: Purpose,
   extra: { qrCode: string | null; serviceName?: string; startAt?: string; appointmentId?: string },
 ): Promise<RenderedMessage> {
   const language = pickLanguage(content, customer.language, tenant.defaultLanguage)
   const text = content[language]!
-  const unsubscribeUrl = `${env.PUBLIC_ORIGIN}/u/${await signToken(env.APP_SECRET, 'preferences', [tenant.id, customer.id, channel])}`
+  const mark = channel !== 'email' && customer.phone ? [await addressMark(env, tenant.id, customer.phone)] : []
+  const unsubscribeUrl = `${env.PUBLIC_ORIGIN}/u/${await signToken(env.APP_SECRET, 'preferences', [tenant.id, customer.id, channel, ...mark])}`
   const vars: Partial<Record<TemplateVariable, string>> = {
     first_name: customer.firstName,
     business_name: tenant.name,
@@ -224,7 +225,8 @@ async function passGate(env: Env, tenant: Tenant, m: MessageRow, lease: string, 
   )
     .bind(
       now.toISOString(),
-      new Date(now.getTime() + LEASE_MS).toISOString(),
+      // From this moment, not from the start of the run: earlier messages of the batch may have been slow.
+      new Date(Math.max(now.getTime(), Date.now()) + LEASE_MS).toISOString(),
       message.subject,
       message.body,
       provider.key,

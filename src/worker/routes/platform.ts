@@ -1,6 +1,8 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { MODULES, moduleDef, type ModuleKey } from '../../shared/modules'
+import { readMailbox } from '../email/mock-transport'
+import { emailTransport } from '../email/system-email'
 import type { AppContext } from '../env'
 import { auditStatement } from '../lib/audit'
 import { loadModules, loadTenant, requirePlatformAdmin } from '../lib/auth'
@@ -21,9 +23,16 @@ platform.get('/', async (c) => {
     ),
   ])
   return c.json({
+    email: emailTransport(c.env)?.mode ?? 'off',
     sendingPaused: (state!.results[0] as { sending_paused: number }).sending_paused === 1,
     tenants: (tenants!.results as { sendingPaused: number }[]).map((t) => ({ ...t, sendingPaused: t.sendingPaused === 1 })),
   })
+})
+
+/** Only in TEST and LOCAL, where every person is invented. Production has no simulated mailbox. */
+platform.get('/mailbox', async (c) => {
+  if (c.env.APP_ENV === 'production') throw notFound()
+  return c.json({ emails: await readMailbox(c.env) })
 })
 
 platform.post('/sending', async (c) => {

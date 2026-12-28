@@ -6,6 +6,7 @@ import { api } from '../lib/api'
 import { useAction } from '../lib/hooks'
 import { useI18n } from '../lib/i18n'
 import { useBusiness, useSession } from '../lib/session'
+import { VerifyNotice } from './email'
 import { Button, Confirm, Notice } from './ui'
 
 const icon = (d: string) => (
@@ -100,6 +101,7 @@ export function Shell() {
             {t(business.sendingPausedByBusiness ? 'stop.active' : 'stop.activePlatform')}
           </Notice>
         )}
+        <VerifyNotice />
         <div key={pathname} className="page">
           <Outlet />
         </div>

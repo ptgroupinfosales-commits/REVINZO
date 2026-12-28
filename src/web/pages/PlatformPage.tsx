@@ -3,6 +3,8 @@ import { Link } from 'react-router'
 import { Logo, SignOut } from '../components/Shell'
 import { Badge, Button, Card, Confirm, ErrorNotice, Load, Notice, PageHead } from '../components/ui'
 import { api } from '../lib/api'
+import { Mailbox } from '../components/email'
+import { SecurityCards } from '../components/security'
 import { useAction, useApi } from '../lib/hooks'
 import { useI18n } from '../lib/i18n'
 import { useSession } from '../lib/session'
@@ -10,11 +12,32 @@ import type { ModuleInfo } from '../lib/types'
 import { ModuleList } from './SettingsPages'
 
 interface PlatformData {
+  email: 'simulated' | 'sandbox' | 'live' | 'off'
   sendingPaused: boolean
   tenants: { id: string; name: string; status: 'active' | 'suspended'; sendingPaused: boolean; customers: number; members: number }[]
 }
 
+/** Administrators can do nothing here before two-step sign-in is on. The server refuses it as well. */
 export function PlatformPage() {
+  const { t } = useI18n()
+  const { me, refresh } = useSession()
+  if (me?.user.twoStep) return <PlatformOverview />
+  return (
+    <div className="public wide">
+      <header>
+        <Logo />
+        <SignOut />
+      </header>
+      <main className="stack-lg">
+        <PageHead title={t('platform.title')} />
+        <Notice tone="warn">{t('error.two_step_required')}</Notice>
+        <SecurityCards onChange={() => void refresh()} />
+      </main>
+    </div>
+  )
+}
+
+function PlatformOverview() {
   const { t } = useI18n()
   const { me } = useSession()
   const data = useApi<PlatformData>('/platform')
@@ -59,6 +82,15 @@ export function PlatformPage() {
                   </Button>
                 </div>
               )}
+              <Card title={t('platform.email')}>
+                <p>{t(`platform.email.${d.email}`)}</p>
+                {d.email === 'simulated' && (
+                  <details>
+                    <summary>{t('mailbox.title')}</summary>
+                    <Mailbox path="/platform/mailbox" />
+                  </details>
+                )}
+              </Card>
               <Card title={t('platform.businesses', { n: d.tenants.length })}>
                 <p className="hint">{t('platform.hint')}</p>
                 <ul className="rows">

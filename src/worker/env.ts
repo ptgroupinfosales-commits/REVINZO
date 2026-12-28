@@ -11,6 +11,19 @@ export interface Env {
   SIGNUP_ENABLED: string
   /** Used for every link we generate, so a forged Host header cannot influence them. */
   PUBLIC_ORIGIN: string
+  /** Which Cloudflare Workers plan the account has. Decides how much one job run may do. */
+  WORKER_PLAN?: string
+  /** 'mock' (default) contacts nobody. 'brevo' needs all values below. */
+  EMAIL_PROVIDER?: string
+  BREVO_API_KEY?: string
+  EMAIL_SENDER_ADDRESS?: string
+  EMAIL_SENDER_NAME?: string
+  /** Only the exact text "true" sends real email. Otherwise Brevo checks the request and drops it. */
+  EMAIL_LIVE?: string
+  /** Outside production real email only goes to these addresses, separated by commas. */
+  EMAIL_ALLOWED_RECIPIENTS?: string
+  /** TEST only: testers enter this once per device before anything else works. */
+  TEST_ACCESS_CODE?: string
 }
 
 export interface User {
@@ -19,6 +32,8 @@ export interface User {
   name: string
   language: Language
   isPlatformAdmin: boolean
+  twoStep: boolean
+  emailVerified: boolean
 }
 
 export interface Tenant {

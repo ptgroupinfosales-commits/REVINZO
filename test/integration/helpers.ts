@@ -4,6 +4,7 @@ import type { Role } from '../../src/shared/constants'
 import { segmentRulesSchema } from '../../src/shared/domain/segments'
 import { settingsSchema } from '../../src/shared/settings'
 import { loadModules, loadTenant } from '../../src/worker/lib/auth'
+import { totpCode } from '../../src/worker/lib/totp'
 import type { MessageProvider } from '../../src/worker/providers/message-provider'
 import { MockMessageProvider } from '../../src/worker/providers/mock-message-provider'
 import { planCare } from '../../src/worker/services/care'
@@ -80,19 +81,51 @@ export interface Business {
   id: string
 }
 
+interface Mail {
+  id: string
+  kind: string
+  recipient: string
+  subject: string
+  body: string
+}
+/** Emails to one address in the simulated mailbox, newest first. */
+export const mailTo = async (email: string): Promise<Mail[]> =>
+  (await env.DB.prepare('SELECT * FROM mock_emails WHERE recipient = ? ORDER BY created_at DESC, rowid DESC').bind(email).all<Mail>()).results
+/** Emails leave after the answer, so a test waits for them. */
+export async function waitForMail(email: string, kind: string, count = 1): Promise<Mail> {
+  for (let i = 0; i < 300; i++) {
+    const mails = (await mailTo(email)).filter((m) => m.kind === kind)
+    if (mails.length >= count) return mails[0]!
+    await new Promise((r) => setTimeout(r, 10))
+  }
+  throw new Error(`No ${kind} email to ${email}`)
+}
+/** The token in the link of the newest email. */
+export const linkFor = async (email: string, kind: string, path: string, count = 1): Promise<string> =>
+  (await waitForMail(email, kind, count)).body.match(new RegExp(`/${path}/([\\w-]+)`))![1]!
+
+export const signupBody = (email: string, name = 'Test Salon') => ({
+  userName: 'Olivia Owner',
+  email,
+  password: PASSWORD,
+  language: 'en',
+  business: { name, businessType: 'salon', country: 'NL', timezone: 'Europe/Amsterdam', defaultLanguage: 'en' },
+})
+export async function signUp(client: Client, email: string, name?: string): Promise<void> {
+  await client.ok('POST', '/auth/signup', signupBody(email, name))
+  await client.ok('POST', '/auth/signup/confirm', { token: await linkFor(email, 'signup', 'confirm-signup'), password: PASSWORD })
+}
+
 export async function createBusiness(name = 'Test Salon'): Promise<Business> {
   const owner = new Client()
-  await owner.ok('POST', '/auth/signup', {
-    userName: 'Olivia Owner',
-    email: `owner.${unique()}@example.com`,
-    password: PASSWORD,
-    language: 'en',
-    business: { name, businessType: 'salon', country: 'NL', timezone: 'Europe/Amsterdam', defaultLanguage: 'en' },
-  })
+  await signUp(owner, `owner.${unique()}@example.com`, name)
   await owner.loadCsrf()
   const id = (await owner.ok('GET', '/auth/me')).business.id as string
-  // Quiet hours depend on the wall clock; tests about them switch them on themselves.
-  await updateSettings(id, (s) => (s.messaging.quietHoursEnabled = false))
+  // Quiet hours depend on the wall clock, and confirming by email has tests of its own. Those switch them on.
+  await updateSettings(id, (s) => {
+    s.messaging.quietHoursEnabled = false
+    s.privacy.doubleOptIn = false
+  })
   return { owner, id }
 }
 
@@ -160,7 +193,7 @@ export async function run(b: Business, at = new Date(), provider: MessageProvide
   return processTenant(env, tenant, await loadModules(env, b.id), provider, at)
 }
 export async function plan(b: Business, at = new Date()): Promise<void> {
-  await planCare(env, (await loadTenant(env, b.id))!, at, true)
+  await planCare(env, (await loadTenant(env, b.id))!, at, { after: '', size: 5000 })
 }
 
 export interface MessageRecord {
@@ -180,4 +213,15 @@ export const deliveries = async (b: Business): Promise<number> =>
 
 export const expectCode = (r: Reply, status: number, code: string): void => {
   expect({ status: r.status, code: r.body?.error?.code }).toEqual({ status, code })
+}
+
+export const step = () => Math.floor(Date.now() / 30_000)
+export const emailOf = async (c: Client) => (await c.ok('GET', '/auth/me')).user.email as string
+export const login = (email: string, code?: string, password = PASSWORD) => new Client().post('/auth/login', { email, password, code })
+
+export async function withTwoStep(b: Business) {
+  const { secret, uri } = await b.owner.ok('POST', '/auth/two-step/setup', { password: PASSWORD })
+  // An older code leaves the current one free for the test itself.
+  const { recoveryCodes } = await b.owner.ok('POST', '/auth/two-step/enable', { code: await totpCode(secret, step() - 1) })
+  return { secret: secret as string, uri: uri as string, recoveryCodes: recoveryCodes as string[], email: await emailOf(b.owner) }
 }

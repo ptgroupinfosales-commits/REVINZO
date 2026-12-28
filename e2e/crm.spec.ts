@@ -3,10 +3,18 @@ import { totpCode } from '../src/worker/lib/totp'
 import { api, dueCustomer, newBusiness, PASSWORD, signIn, unique } from './helpers'
 
 test('sign up, review services, add and find a customer', async ({ page }) => {
+  const email = `lan-${unique()}@example.com`
   await page.goto('/signup')
   await page.getByLabel('Business name').fill('Salon Lotus')
   await page.getByLabel('Your name').fill('Lan')
-  await page.getByLabel('Email').fill(`lan-${unique()}@example.com`)
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password').fill(PASSWORD)
+  await page.getByRole('button', { name: 'Create business' }).click()
+  await expect(page.getByText('We sent you a link.')).toBeVisible()
+  await page.getByRole('link', { name: 'Open the simulated mailbox' }).click()
+  const mail = page.getByRole('listitem').filter({ hasText: email })
+  await mail.getByText(email).click()
+  await mail.getByRole('link').click()
   await page.getByLabel('Password').fill(PASSWORD)
   await page.getByRole('button', { name: 'Create business' }).click()
   await expect(page.getByRole('heading', { name: 'Welcome, Salon Lotus' })).toBeVisible()

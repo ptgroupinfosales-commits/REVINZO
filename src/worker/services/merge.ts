@@ -37,8 +37,8 @@ export async function mergeCustomers(env: Env, tenant: Tenant, keepId: string, o
     ),
     // The evidence itself cannot be changed, so it is copied before the old profile goes.
     sql(
-      `INSERT INTO consent_events (id, tenant_id, customer_id, channel, purpose, action, source, evidence, actor_user_id, created_at)
-       SELECT lower(hex(randomblob(16))), tenant_id, ?2, channel, purpose, action, source, evidence, actor_user_id, created_at FROM consent_events WHERE tenant_id = ?1 AND customer_id = ?3`,
+      `INSERT INTO consent_events (id, tenant_id, customer_id, channel, purpose, action, source, evidence, actor_user_id, created_at, confirmed_at)
+       SELECT lower(hex(randomblob(16))), tenant_id, ?2, channel, purpose, action, source, evidence, actor_user_id, created_at, confirmed_at FROM consent_events WHERE tenant_id = ?1 AND customer_id = ?3`,
     ),
     sql(`INSERT INTO customer_tags (tenant_id, customer_id, tag) SELECT tenant_id, ?2, tag FROM customer_tags WHERE tenant_id = ?1 AND customer_id = ?3 ON CONFLICT DO NOTHING`),
     sql('UPDATE appointments SET customer_id = ?2 WHERE tenant_id = ?1 AND customer_id = ?3'),
@@ -56,6 +56,8 @@ export async function mergeCustomers(env: Env, tenant: Tenant, keepId: string, o
     ),
     // Keeps later erasure complete: the import history then points to the profile that remains.
     sql('UPDATE import_rows SET entity_id = CASE entity_id WHEN ?3 THEN ?2 ELSE entity_id END, match_id = CASE match_id WHEN ?3 THEN ?2 ELSE match_id END WHERE tenant_id = ?1 AND ?3 IN (entity_id, match_id)'),
+    sql('UPDATE customer_aliases SET customer_id = ?2 WHERE tenant_id = ?1 AND customer_id = ?3'),
+    sql('INSERT INTO customer_aliases (tenant_id, old_id, customer_id) VALUES (?1, ?3, ?2)'),
     env.DB.prepare('DELETE FROM customers WHERE tenant_id = ? AND id = ?').bind(tenant.id, otherId),
     env.DB.prepare(
       `UPDATE customers SET last_name = ?, email = ?, phone = ?, language = ?, preferred_staff_id = ?, notes = ?, external_source = ?, external_id = ?, created_at = ?, updated_at = ? WHERE tenant_id = ? AND id = ?`,

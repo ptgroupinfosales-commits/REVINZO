@@ -1,0 +1,65 @@
+import type { Language } from './constants'
+
+/** Plain facts and one link. No offers, so these never mix with marketing. */
+export const SYSTEM_EMAIL_KINDS = [
+  'signup',
+  'already_registered',
+  'verify_email',
+  'reset_password',
+  'password_changed',
+  'two_step_off',
+  'recovery_started',
+  'consent_confirm',
+] as const
+export type SystemEmailKind = (typeof SYSTEM_EMAIL_KINDS)[number]
+
+export const SYSTEM_EMAILS: Record<SystemEmailKind, Record<Language, { subject: string; body: string }>> = {
+  signup: {
+    en: { subject: 'Confirm your email for REVINZO', body: 'Hello,\n\nOpen this link and enter the password you chose to finish your REVINZO account:\n{link}\n\nThe link works for 24 hours. If you did not sign up, ignore this email. No account is created.' },
+    nl: { subject: 'Bevestig je e-mailadres voor REVINZO', body: 'Hallo,\n\nOpen deze link en vul het wachtwoord in dat je hebt gekozen om je REVINZO-account af te ronden:\n{link}\n\nDe link werkt 24 uur. Heb je je niet aangemeld? Negeer deze e-mail. Er wordt geen account gemaakt.' },
+    vi: { subject: 'Xác nhận email của bạn cho REVINZO', body: 'Xin chào,\n\nHãy mở liên kết này và nhập mật khẩu bạn đã chọn để hoàn tất tài khoản REVINZO:\n{link}\n\nLiên kết có hiệu lực trong 24 giờ. Nếu bạn không đăng ký, hãy bỏ qua email này. Không có tài khoản nào được tạo.' },
+    sk: { subject: 'Potvrďte svoj e-mail pre REVINZO', body: 'Dobrý deň,\n\notvorte tento odkaz a zadajte heslo, ktoré ste si zvolili, aby ste dokončili svoj účet REVINZO:\n{link}\n\nOdkaz platí 24 hodín. Ak ste sa neregistrovali, tento e-mail ignorujte. Žiadny účet sa nevytvorí.' },
+  },
+  already_registered: {
+    en: { subject: 'You already have a REVINZO account', body: 'Hello,\n\nSomeone tried to create a REVINZO account with this email address. You already have one, so nothing changed.\n\nSign in here:\n{link}\n\nForgot your password? Set a new one here:\n{resetLink}' },
+    nl: { subject: 'Je hebt al een REVINZO-account', body: 'Hallo,\n\nIemand probeerde een REVINZO-account te maken met dit e-mailadres. Je hebt er al een, dus er is niets veranderd.\n\nLog hier in:\n{link}\n\nWachtwoord vergeten? Stel hier een nieuw in:\n{resetLink}' },
+    vi: { subject: 'Bạn đã có tài khoản REVINZO', body: 'Xin chào,\n\nCó người vừa thử tạo tài khoản REVINZO bằng địa chỉ email này. Bạn đã có tài khoản nên không có gì thay đổi.\n\nĐăng nhập tại đây:\n{link}\n\nQuên mật khẩu? Đặt mật khẩu mới tại đây:\n{resetLink}' },
+    sk: { subject: 'Účet REVINZO už máte', body: 'Dobrý deň,\n\nniekto sa pokúsil vytvoriť účet REVINZO s touto e-mailovou adresou. Účet už máte, takže sa nič nezmenilo.\n\nPrihláste sa tu:\n{link}\n\nZabudli ste heslo? Nastavte si nové tu:\n{resetLink}' },
+  },
+  verify_email: {
+    en: { subject: 'Confirm your email address', body: 'Hello,\n\nOpen this link while you are signed in to REVINZO to confirm that this address is yours:\n{link}\n\nThe link works for 24 hours. If you do not use REVINZO, ignore this email.' },
+    nl: { subject: 'Bevestig je e-mailadres', body: 'Hallo,\n\nOpen deze link terwijl je bent ingelogd bij REVINZO om te bevestigen dat dit adres van jou is:\n{link}\n\nDe link werkt 24 uur. Gebruik je REVINZO niet? Negeer dan deze e-mail.' },
+    vi: { subject: 'Xác nhận địa chỉ email của bạn', body: 'Xin chào,\n\nHãy mở liên kết này khi bạn đang đăng nhập REVINZO để xác nhận địa chỉ này là của bạn:\n{link}\n\nLiên kết có hiệu lực trong 24 giờ. Nếu bạn không dùng REVINZO, hãy bỏ qua email này.' },
+    sk: { subject: 'Potvrďte svoju e-mailovú adresu', body: 'Dobrý deň,\n\notvorte tento odkaz, keď ste prihlásení do REVINZO, a potvrďte, že táto adresa je vaša:\n{link}\n\nOdkaz platí 24 hodín. Ak REVINZO nepoužívate, tento e-mail ignorujte.' },
+  },
+  reset_password: {
+    en: { subject: 'Set a new password', body: 'Hello,\n\nSet a new password for REVINZO here:\n{link}\n\nThe link works once, for 30 minutes. If you did not ask for this, ignore this email. Your password stays the same.' },
+    nl: { subject: 'Stel een nieuw wachtwoord in', body: 'Hallo,\n\nStel hier een nieuw wachtwoord in voor REVINZO:\n{link}\n\nDe link werkt één keer, 30 minuten lang. Heb je dit niet gevraagd? Negeer deze e-mail. Je wachtwoord blijft hetzelfde.' },
+    vi: { subject: 'Đặt mật khẩu mới', body: 'Xin chào,\n\nĐặt mật khẩu mới cho REVINZO tại đây:\n{link}\n\nLiên kết chỉ dùng được một lần, trong 30 phút. Nếu bạn không yêu cầu, hãy bỏ qua email này. Mật khẩu của bạn giữ nguyên.' },
+    sk: { subject: 'Nastavte si nové heslo', body: 'Dobrý deň,\n\nnové heslo pre REVINZO si nastavte tu:\n{link}\n\nOdkaz funguje raz a platí 30 minút. Ak ste o to nežiadali, tento e-mail ignorujte. Vaše heslo zostáva rovnaké.' },
+  },
+  password_changed: {
+    en: { subject: 'Your password was changed', body: 'Hello,\n\nThe password of your REVINZO account was just changed. Other devices were signed out.\n\nWas this not you? Set a new password now:\n{link}' },
+    nl: { subject: 'Je wachtwoord is gewijzigd', body: 'Hallo,\n\nHet wachtwoord van je REVINZO-account is zojuist gewijzigd. Andere apparaten zijn uitgelogd.\n\nWas jij dit niet? Stel nu een nieuw wachtwoord in:\n{link}' },
+    vi: { subject: 'Mật khẩu của bạn đã được đổi', body: 'Xin chào,\n\nMật khẩu tài khoản REVINZO của bạn vừa được đổi. Các thiết bị khác đã bị đăng xuất.\n\nKhông phải bạn? Hãy đặt mật khẩu mới ngay:\n{link}' },
+    sk: { subject: 'Vaše heslo bolo zmenené', body: 'Dobrý deň,\n\nheslo vášho účtu REVINZO bolo práve zmenené. Ostatné zariadenia boli odhlásené.\n\nNeboli ste to vy? Ihneď si nastavte nové heslo:\n{link}' },
+  },
+  two_step_off: {
+    en: { subject: 'Two-step sign-in was turned off', body: 'Hello,\n\nTwo-step sign-in was just turned off for your REVINZO account. Now only your password protects it.\n\nWas this not you? Set a new password now:\n{link}' },
+    nl: { subject: 'Inloggen in twee stappen is uitgezet', body: 'Hallo,\n\nInloggen in twee stappen is zojuist uitgezet voor je REVINZO-account. Nu beschermt alleen je wachtwoord het.\n\nWas jij dit niet? Stel nu een nieuw wachtwoord in:\n{link}' },
+    vi: { subject: 'Đăng nhập hai bước đã được tắt', body: 'Xin chào,\n\nĐăng nhập hai bước vừa được tắt cho tài khoản REVINZO của bạn. Hiện chỉ có mật khẩu bảo vệ tài khoản.\n\nKhông phải bạn? Hãy đặt mật khẩu mới ngay:\n{link}' },
+    sk: { subject: 'Dvojstupňové prihlásenie bolo vypnuté', body: 'Dobrý deň,\n\ndvojstupňové prihlásenie bolo práve vypnuté pre váš účet REVINZO. Teraz ho chráni iba heslo.\n\nNeboli ste to vy? Ihneď si nastavte nové heslo:\n{link}' },
+  },
+  recovery_started: {
+    en: { subject: 'Request to turn off two-step sign-in', body: 'Hello,\n\nSomeone who knows your password asked to turn off two-step sign-in for your REVINZO account.\n\nWas it you? This link works from {date}, for 7 days:\n{link}\n\nWas it not you? Sign in with your code. That cancels the request. Then change your password.' },
+    nl: { subject: 'Verzoek om inloggen in twee stappen uit te zetten', body: 'Hallo,\n\nIemand die je wachtwoord kent, heeft gevraagd om inloggen in twee stappen uit te zetten voor je REVINZO-account.\n\nWas jij dit? Deze link werkt vanaf {date}, 7 dagen lang:\n{link}\n\nWas jij dit niet? Log in met je code. Dan vervalt het verzoek. Wijzig daarna je wachtwoord.' },
+    vi: { subject: 'Yêu cầu tắt đăng nhập hai bước', body: 'Xin chào,\n\nMột người biết mật khẩu của bạn đã yêu cầu tắt đăng nhập hai bước cho tài khoản REVINZO của bạn.\n\nLà bạn? Liên kết này dùng được từ {date}, trong 7 ngày:\n{link}\n\nKhông phải bạn? Hãy đăng nhập bằng mã của bạn. Yêu cầu sẽ bị hủy. Sau đó hãy đổi mật khẩu.' },
+    sk: { subject: 'Žiadosť o vypnutie dvojstupňového prihlásenia', body: 'Dobrý deň,\n\nniekto, kto pozná vaše heslo, požiadal o vypnutie dvojstupňového prihlásenia pre váš účet REVINZO.\n\nBoli ste to vy? Tento odkaz funguje od {date}, počas 7 dní:\n{link}\n\nNeboli ste to vy? Prihláste sa svojím kódom. Tým sa žiadosť zruší. Potom si zmeňte heslo.' },
+  },
+  consent_confirm: {
+    en: { subject: 'Do you want offers from {business}?', body: 'Hello,\n\n{business} noted that you want to receive offers and reminders by email. Open this link to confirm:\n{link}\n\nThe link works for 7 days. If you do not want this, do nothing. You will not receive offers.' },
+    nl: { subject: 'Wil je aanbiedingen van {business}?', body: 'Hallo,\n\n{business} heeft genoteerd dat je aanbiedingen en herinneringen per e-mail wilt ontvangen. Open deze link om dat te bevestigen:\n{link}\n\nDe link werkt 7 dagen. Wil je dit niet? Doe dan niets. Je ontvangt geen aanbiedingen.' },
+    vi: { subject: 'Bạn có muốn nhận ưu đãi từ {business}?', body: 'Xin chào,\n\n{business} đã ghi nhận rằng bạn muốn nhận ưu đãi và nhắc hẹn qua email. Hãy mở liên kết này để xác nhận:\n{link}\n\nLiên kết có hiệu lực trong 7 ngày. Nếu bạn không muốn, không cần làm gì. Bạn sẽ không nhận ưu đãi.' },
+    sk: { subject: 'Chcete dostávať ponuky od {business}?', body: 'Dobrý deň,\n\n{business} si poznačil, že chcete dostávať ponuky a pripomienky e-mailom. Otvorením tohto odkazu to potvrdíte:\n{link}\n\nOdkaz platí 7 dní. Ak to nechcete, nerobte nič. Ponuky nebudete dostávať.' },
+  },
+}

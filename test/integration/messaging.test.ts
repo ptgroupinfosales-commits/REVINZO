@@ -15,6 +15,7 @@ import {
   deliveries,
   expectCode,
   grant,
+  linkFor,
   messages,
   plan,
   rules,
@@ -388,9 +389,11 @@ describe('unsubscribe and preferences', () => {
     const { id: imp } = await b.owner.ok('POST', '/customers/imports', { kind: 'customers', filename: 'f', csv: `first_name,email,email_marketing_consent,consent_source\nBack,${email},yes,Old list` })
     await b.owner.ok('POST', `/customers/imports/${imp}/commit`, { duplicateStrategy: 'skip' })
     expectCode(await b.owner.post(`/campaigns/${await createCampaign(b)}/submit`), 409, 'no_recipients')
-    // A new opt-in in person ends it.
+    // The team cannot end it. Only the customer can, from the mailbox.
     const back = (await b.owner.ok('GET', '/customers')).customers[0].id
-    await grant(b, back)
+    expect(await grant(b, back)).toMatchObject({ pending: true })
+    expectCode(await b.owner.post(`/campaigns/${await createCampaign(b)}/submit`), 409, 'no_recipients')
+    await new Client().ok('POST', '/public/consent', { token: await linkFor(email, 'consent_confirm', 'c') })
     expect((await b.owner.post(`/campaigns/${await createCampaign(b)}/submit`)).status).toBe(200)
   })
 

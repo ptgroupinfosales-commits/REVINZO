@@ -8,7 +8,7 @@ import { allow, requireModule } from '../lib/auth'
 import { newId } from '../lib/crypto'
 import { ApiError, notFound } from '../lib/errors'
 import { readBody } from '../lib/util'
-import { consentStatements } from '../services/consent'
+import { askConsent } from '../services/consent-requests'
 import { findDuplicates, getCustomer, insertCustomerStatement } from '../services/customers'
 
 export const qr = new Hono<AppContext>()
@@ -83,11 +83,9 @@ qr.post('/checkins/:id/confirm', allow('checkins.manage'), async (c) => {
     ? { email: existing.email === row.email ? row.email : null, phone: existing.phone === row.phone ? row.phone : null }
     : { email: row.email, phone: row.phone }
   const channels = (JSON.parse(row.consents) as Channel[]).filter((ch) => (ch === 'email' ? contact.email : contact.phone))
-  const consent = await Promise.all(
-    channels.map((channel) =>
-      consentStatements(c.env, { tenantId: t, customerId: id, contact, channel, purpose: 'marketing', action: 'granted', source: 'qr_checkin', evidence: `${row.consent_text} [${row.created_at}]`, actorId }),
-    ),
-  )
+  const asked = await askConsent(c.env, {
+    tenant: c.get('tenant'), customer: { id, ...contact, language: existing?.language ?? row.language }, channels, source: 'qr_checkin', evidence: `${row.consent_text} [${row.created_at}]`, actorId,
+  })
   // status is NOT NULL, so a second, simultaneous confirmation aborts the whole transaction.
   const guard = c.env.DB.prepare(`UPDATE checkins SET status = CASE WHEN status = 'pending' THEN 'confirmed' ELSE NULL END, customer_id = ?, resolved_at = ?, resolved_by = ? WHERE tenant_id = ? AND id = ?`)
   await c.env.DB.batch([
@@ -97,10 +95,11 @@ qr.post('/checkins/:id/confirm', allow('checkins.manage'), async (c) => {
           insertCustomerStatement(c.env, t, id, { firstName: row.first_name, lastName: row.last_name, email: row.email, phone: row.phone, language: row.language, preferredStaffId: null, notes: '' }, 'qr'),
         ]),
     guard.bind(id, new Date().toISOString(), actorId, t, row.id),
-    ...consent.flat(),
+    ...asked.statements,
     auditStatement(c.env.DB, { tenantId: t, actorId, action: 'checkin.confirmed', targetType: 'customer', targetId: id, metadata: { newCustomer: !existing } }),
   ])
-  return c.json({ customerId: id })
+  c.executionCtx.waitUntil(asked.notify())
+  return c.json({ customerId: id, pending: asked.pending, blocked: asked.blocked })
 })
 
 qr.post('/checkins/:id/dismiss', allow('checkins.manage'), async (c) => {

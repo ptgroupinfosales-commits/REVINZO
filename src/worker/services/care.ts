@@ -22,12 +22,22 @@ const CATCH_UP_MS = 48 * HOUR_MS
 export const dueForRebook = (snapshots: CustomerSnapshot[], serviceId: string | null): CustomerSnapshot[] =>
   snapshots.filter((s) => s.retention.status === 'due' && (!serviceId || s.retention.interval?.serviceId === serviceId))
 
-/** Adds outbox rows for enabled rules. Repeating it is harmless: one key per rule and event. */
-export async function planCare(env: Env, tenant: Tenant, now: Date, includeRebook: boolean): Promise<void> {
+/** Planning reminders to return looks at every customer, so it is done in pages. */
+export interface RebookPage {
+  /** Id of the last customer already done; '' at the start. */
+  after: string
+  size: number
+}
+
+/**
+ * Adds outbox rows for enabled rules. Repeating it is harmless: one key per rule and event.
+ * Returns where the next page of reminders to return starts, or null when there is none.
+ */
+export async function planCare(env: Env, tenant: Tenant, now: Date, page: RebookPage | null): Promise<string | null> {
   const { results: rules } = await env.DB.prepare('SELECT * FROM care_rules WHERE tenant_id = ? AND enabled = 1')
     .bind(tenant.id)
     .all<CareRuleRow>()
-  if (rules.length === 0) return
+  if (rules.length === 0) return null
   const iso = now.toISOString()
   const statements: D1PreparedStatement[] = []
 
@@ -64,8 +74,11 @@ export async function planCare(env: Env, tenant: Tenant, now: Date, includeReboo
   }
 
   const rebook = rules.filter((r) => r.kind === 'rebook_reminder')
-  if (includeRebook && rebook.length > 0 && isActionable(await loadFreshness(env, tenant, now))) {
-    const snapshots = await loadSnapshots(env, tenant, now)
+  let next: string | null = null
+  if (page && rebook.length > 0 && isActionable(await loadFreshness(env, tenant, now))) {
+    const { results: ids } = await env.DB.prepare('SELECT id FROM customers WHERE tenant_id = ? AND id > ? ORDER BY id LIMIT ?').bind(tenant.id, page.after, page.size).all<{ id: string }>()
+    if (ids.length === page.size) next = ids.at(-1)!.id
+    const snapshots = ids.length ? await loadSnapshots(env, tenant, now, ids.map((r) => r.id)) : []
     for (const rule of rebook) {
       const due = dueForRebook(snapshots, rule.service_id).map((s) => ({ id: s.id, last: s.retention.lastVisitAt }))
       if (due.length === 0) continue
@@ -81,4 +94,5 @@ export async function planCare(env: Env, tenant: Tenant, now: Date, includeReboo
     }
   }
   if (statements.length) await env.DB.batch(statements)
+  return next
 }

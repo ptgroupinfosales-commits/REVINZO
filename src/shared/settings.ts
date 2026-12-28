@@ -43,6 +43,8 @@ export const settingsSchema = z.object({
     .object({
       /** 0 = keep until deleted by hand. */
       customerRetentionMonths: z.number().int().min(0).max(120).default(0),
+      /** Consent to offers by email counts only after the customer confirms it from the mailbox. */
+      doubleOptIn: z.boolean().default(true),
     })
     .prefault({}),
   contact: z

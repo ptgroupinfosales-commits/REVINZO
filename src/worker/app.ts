@@ -1,11 +1,17 @@
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { secureHeaders } from 'hono/secure-headers'
 import { routePath } from 'hono/route'
+import { z } from 'zod'
+import { readMailbox } from './email/mock-transport'
+import { emailTransport } from './email/system-email'
 import type { AppContext } from './env'
 import { requireSameOrigin, requireTenant, requireUser } from './lib/auth'
-import { ApiError } from './lib/errors'
+import { ApiError, notFound } from './lib/errors'
 import { log } from './lib/log'
+import { limitByIp } from './lib/rate-limit'
+import { openTestAccess, requireTestAccess } from './lib/test-access'
+import { readBody } from './lib/util'
 import { auth } from './routes/auth'
 import { business } from './routes/business'
 import { campaigns } from './routes/campaigns'
@@ -46,6 +52,26 @@ app.use((c, next) => (c.req.path === '/api/customers/imports' ? large(c, next) :
 app.get('/health', async (c) => {
   await c.env.DB.prepare('SELECT 1 FROM platform_state').first()
   return c.json({ ok: true, environment: c.env.APP_ENV })
+})
+
+app.post('/test-access', requireSameOrigin, async (c) => {
+  await limitByIp(c, 'test-access', 10, 900)
+  await openTestAccess(c, (await readBody(c, z.object({ code: z.string().max(200) }))).code)
+  return c.json({ ok: true })
+})
+app.use(requireTestAccess)
+
+/** What the sign-in pages need to say about email. */
+app.get('/config', (c) => {
+  const mode = emailTransport(c.env)?.mode ?? 'off'
+  return c.json({ email: mode, mailbox: isOwnComputer(c) && mode === 'simulated', signup: c.env.SIGNUP_ENABLED === 'true' })
+})
+
+/** The simulated mailbox holds working links, so without signing in it opens only on the developer's own computer. */
+const isOwnComputer = (c: Context<AppContext>) => c.env.APP_ENV === 'local' && ['localhost', '127.0.0.1'].includes(new URL(c.req.url).hostname)
+app.get('/dev/mailbox', async (c) => {
+  if (!isOwnComputer(c)) throw notFound()
+  return c.json({ emails: await readMailbox(c.env) })
 })
 
 // Mounted before the session middleware. Its write routes check Origin themselves, except one-click unsubscribe.

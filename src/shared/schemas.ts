@@ -37,6 +37,13 @@ export const signupSchema = z.object({
   language,
   business: businessSchema,
 })
+/** What waits until the address is confirmed. */
+export const pendingSignupSchema = signupSchema.omit({ email: true, password: true })
+const token = z.string().min(20).max(100)
+export const linkSchema = z.object({ token })
+export const linkPasswordSchema = z.object({ token, password: z.string().max(200) })
+export const forgotSchema = z.object({ email: z.string().max(254) })
+export const resetSchema = z.object({ token, password: passwordSchema, code: code.optional() })
 export const loginSchema = z.object({ email: z.string().max(254), password: z.string().max(200), code: code.optional() })
 export const passwordChangeSchema = z.object({ current: z.string().max(200), next: passwordSchema })
 export const acceptInviteSchema = z.object({

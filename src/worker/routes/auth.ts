@@ -1,19 +1,22 @@
 import { Hono, type Context } from 'hono'
+import { routePath } from 'hono/route'
 import { normalizeEmail } from '../../shared/domain/phone'
 import { ROLE_PERMISSIONS } from '../../shared/permissions'
 import { DEFAULT_CAMPAIGN_TEMPLATES, DEFAULT_CARE, SERVICE_PRESETS } from '../../shared/presets'
-import { acceptInviteSchema, loginSchema, passwordChangeSchema, passwordSchema, reauthSchema, signupSchema, totpEnableSchema } from '../../shared/schemas'
-import { CARE_KINDS, type Role } from '../../shared/constants'
+import { acceptInviteSchema, forgotSchema, linkPasswordSchema, linkSchema, loginSchema, passwordChangeSchema, passwordSchema, pendingSignupSchema, reauthSchema, resetSchema, signupSchema, totpEnableSchema } from '../../shared/schemas'
+import { CARE_KINDS, LOCALES, type Language, type Role } from '../../shared/constants'
 import { settingsSchema } from '../../shared/settings'
-import type { AppContext } from '../env'
+import { sendSystemEmail } from '../email/system-email'
+import type { AppContext, Env } from '../env'
 import { auditStatement } from '../lib/audit'
 import { DAY, endSession, IDLE_DAYS, loadModules, loadTenant, requireUser, startSession } from '../lib/auth'
 import { hashPassword, newId, randomToken, sha256, verifyPassword } from '../lib/crypto'
 import { ApiError } from '../lib/errors'
+import { log } from '../lib/log'
 import { newRecoveryCodes, newTotpSecret, openSecret, matchTotp, recoveryHash, sealSecret } from '../lib/totp'
 import { limitByIp, rateLimit } from '../lib/rate-limit'
 import { readBody } from '../lib/util'
-import { ACCOUNT_COLUMNS, proveIdentity, reauthenticate, type AccountRow } from '../services/account'
+import { ACCOUNT_COLUMNS, createLink, findLink, proveIdentity, reauthenticate, sendNotice, sendVerification, spendCode, type AccountRow } from '../services/account'
 import { loadFreshness } from '../services/snapshots'
 import { isSendingPaused } from '../services/delivery'
 
@@ -21,22 +24,57 @@ export const auth = new Hono<AppContext>()
 
 const badEmail = () => new ApiError(422, 'validation_failed', [{ path: 'email', code: 'invalid_email' }])
 
+/** Work that depends on whether an account exists runs after the answer, so neither text nor timing gives it away. */
+const inBackground = (c: Context<AppContext>, work: () => Promise<unknown>) =>
+  c.executionCtx.waitUntil(work().catch((error: unknown) => log('error', 'background_failed', { path: routePath(c), error: String(error) })))
+
+/**
+ * Creates nothing yet. The account starts when someone opens the emailed link *and* knows the password chosen here, so
+ * nobody can prepare an account for somebody else's address.
+ */
 auth.post('/signup', async (c) => {
   if (c.env.SIGNUP_ENABLED !== 'true') throw new ApiError(403, 'signup_disabled')
   await limitByIp(c, 'signup', 10, 3600)
-  const body = await readBody(c, signupSchema)
-  const email = normalizeEmail(body.email)
+  const { email: rawEmail, password, ...data } = await readBody(c, signupSchema)
+  const email = normalizeEmail(rawEmail)
   if (!email) throw badEmail()
-  if (await c.env.DB.prepare('SELECT 1 FROM users WHERE email = ?').bind(email).first()) throw new ApiError(409, 'email_in_use')
+  const passwordHash = await hashPassword(password)
+  const { env } = c
+  inBackground(c, async () => {
+    if (await env.DB.prepare('SELECT 1 FROM users WHERE email = ?').bind(email).first()) {
+      return sendSystemEmail(env, { kind: 'already_registered', to: email, language: data.language, vars: { link: `${env.PUBLIC_ORIGIN}/login`, resetLink: `${env.PUBLIC_ORIGIN}/forgot-password` } })
+    }
+    const token = randomToken()
+    const now = Date.now()
+    await env.DB.prepare('INSERT INTO pending_signups (token_hash, email, data, password_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .bind(await sha256(token), email, JSON.stringify(data), passwordHash, new Date(now).toISOString(), new Date(now + DAY).toISOString())
+      .run()
+    return sendSystemEmail(env, { kind: 'signup', to: email, language: data.language, vars: { link: `${env.PUBLIC_ORIGIN}/confirm-signup/${token}` } })
+  })
+  return c.json({ ok: true }, 202)
+})
 
+auth.post('/signup/confirm', async (c) => {
+  if (c.env.SIGNUP_ENABLED !== 'true') throw new ApiError(403, 'signup_disabled')
+  await limitByIp(c, 'login-ip', 30, 900)
+  const { token, password } = await readBody(c, linkPasswordSchema)
+  const hash = await sha256(token)
+  const db = c.env.DB
   const at = new Date().toISOString()
+  const pending = await db.prepare('SELECT email, data, password_hash FROM pending_signups WHERE token_hash = ? AND expires_at > ?').bind(hash, at).first<{ email: string; data: string; password_hash: string }>()
+  if (!pending) throw new ApiError(404, 'link_invalid')
+  await rateLimit(c, 'login-account', hash, 10, 900)
+  if (!(await verifyPassword(password, pending.password_hash))) throw new ApiError(401, 'password_wrong')
+
+  const { userName, language, business: b } = pendingSignupSchema.parse(JSON.parse(pending.data))
   const userId = newId()
   const tenantId = newId()
-  const { business: b } = body
-  const db = c.env.DB
+  // Two confirmations at once: the unique address refuses the second one as a whole.
+  if (await db.prepare('SELECT 1 FROM users WHERE email = ?').bind(pending.email).first()) throw new ApiError(409, 'email_in_use')
   await db.batch([
-    db.prepare('INSERT INTO users (id, email, name, password_hash, language, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .bind(userId, email, body.userName, await hashPassword(body.password), body.language, at, at),
+    db.prepare('INSERT INTO users (id, email, name, password_hash, language, email_verified_at, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?6)')
+      .bind(userId, pending.email, userName, pending.password_hash, language, at),
+    db.prepare('DELETE FROM pending_signups WHERE email = ?').bind(pending.email),
     db.prepare(
       'INSERT INTO tenants (id, name, business_type, country, timezone, default_language, settings, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     ).bind(tenantId, b.name, b.businessType, b.country, b.timezone, b.defaultLanguage, JSON.stringify(settingsSchema.parse({})), at, at),
@@ -68,6 +106,8 @@ auth.post('/login', async (c) => {
   await rateLimit(c, 'login-account', email, 10, 900)
   const account = await c.env.DB.prepare(`SELECT ${ACCOUNT_COLUMNS} FROM users WHERE email = ?`).bind(email).first<AccountRow>()
   const user = await proveIdentity(c.env, account, body.password, body.code)
+  // Whoever has the second step does not need to recover it. This also stops someone else's request.
+  if (user.totp_enabled_at) await cancelRecovery(c.env, user.id).run()
   const membership = await c.env.DB.prepare(
     `SELECT m.tenant_id FROM memberships m JOIN tenants t ON t.id = m.tenant_id WHERE m.user_id = ? ORDER BY t.status = 'active' DESC, m.created_at LIMIT 1`,
   )
@@ -143,7 +183,126 @@ auth.post('/password', requireUser, async (c) => {
     c.env.DB.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?').bind(await hashPassword(body.next), new Date().toISOString(), user.id),
     // Whoever knew the old password is signed out everywhere.
     c.env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?').bind(user.id, c.get('tokenHash')),
+    // Links sent before the change no longer work.
+    c.env.DB.prepare(`DELETE FROM auth_tokens WHERE user_id = ? AND purpose <> 'verify_email'`).bind(user.id),
+    auditStatement(c.env.DB, { tenantId: null, actorId: user.id, action: 'user.password_changed' }),
   ])
+  inBackground(c, () => sendNotice(c.env, 'password_changed', user))
+  return c.json({ ok: true })
+})
+
+// --- Forgotten password ---
+
+auth.post('/password/forgot', async (c) => {
+  await limitByIp(c, 'forgot', 10, 3600)
+  const email = normalizeEmail((await readBody(c, forgotSchema)).email)
+  if (!email) throw badEmail()
+  const { env } = c
+  inBackground(c, async () => {
+    const user = await env.DB.prepare('SELECT id, language FROM users WHERE email = ?').bind(email).first<{ id: string; language: Language }>()
+    if (!user) return
+    const { link } = await createLink(env, user.id, 'reset_password')
+    await sendSystemEmail(env, { kind: 'reset_password', to: email, language: user.language, vars: { link } })
+  })
+  return c.json({ ok: true }, 202)
+})
+
+/** The mailbox replaces the password only. Someone with two-step sign-in still needs a code. */
+auth.post('/password/reset', async (c) => {
+  await limitByIp(c, 'login-ip', 30, 900)
+  const body = await readBody(c, resetSchema)
+  const { hash, account } = await findLink(c.env, body.token, 'reset_password')
+  if (account.totp_enabled_at) {
+    if (!body.code) throw new ApiError(401, 'code_required')
+    await rateLimit(c, 'two-step', account.id, 10, 900)
+    if (!(await spendCode(c.env, account, body.code.replace(/\s/g, '')))) throw new ApiError(401, 'code_invalid')
+  }
+  const db = c.env.DB
+  const at = new Date().toISOString()
+  const [changed] = await db.batch([
+    // The link is checked again here, so it works once even when used twice at the same time.
+    db.prepare(
+      `UPDATE users SET password_hash = ?1, email_verified_at = COALESCE(email_verified_at, ?2), updated_at = ?2
+       WHERE id = ?3 AND EXISTS (SELECT 1 FROM auth_tokens WHERE token_hash = ?4 AND expires_at > ?2)`,
+    ).bind(await hashPassword(body.password), at, account.id, hash),
+    db.prepare('DELETE FROM sessions WHERE user_id = ?1 AND EXISTS (SELECT 1 FROM auth_tokens WHERE token_hash = ?2)').bind(account.id, hash),
+    db.prepare('DELETE FROM auth_tokens WHERE user_id = ?1 AND EXISTS (SELECT 1 FROM auth_tokens WHERE token_hash = ?2)').bind(account.id, hash),
+    auditStatement(db, { tenantId: null, actorId: account.id, action: 'user.password_reset' }),
+  ])
+  if (changed!.meta.changes === 0) throw new ApiError(404, 'link_invalid')
+  inBackground(c, () => sendNotice(c.env, 'password_changed', account))
+  return c.json({ ok: true })
+})
+
+// --- Confirming the address of someone who came through an invitation ---
+
+auth.post('/email/send', requireUser, async (c) => {
+  const user = c.get('user')
+  await rateLimit(c, 'verify-email', user.id, 5, 3600)
+  if (!user.emailVerified) await sendVerification(c.env, user)
+  return c.json({ ok: true })
+})
+
+/** Only in the session of the same account: opening a link must not approve an account that someone else made. */
+auth.post('/email/confirm', requireUser, async (c) => {
+  const user = c.get('user')
+  const { hash, account } = await findLink(c.env, (await readBody(c, linkSchema)).token, 'verify_email')
+  if (account.id !== user.id) throw new ApiError(404, 'link_invalid')
+  await c.env.DB.batch([
+    c.env.DB.prepare('UPDATE users SET email_verified_at = ? WHERE id = ? AND email_verified_at IS NULL').bind(new Date().toISOString(), user.id),
+    c.env.DB.prepare('DELETE FROM auth_tokens WHERE token_hash = ?').bind(hash),
+  ])
+  return c.json({ ok: true })
+})
+
+// --- Lost phone and lost recovery codes ---
+
+const cancelRecovery = (env: Env, userId: string) => env.DB.prepare(`DELETE FROM auth_tokens WHERE user_id = ? AND purpose = 'recover_two_step'`).bind(userId)
+
+/**
+ * Needs the password, the mailbox and three days in which the real owner can stop it by signing in with a code.
+ * Platform administrators cannot use this: another administrator has to help them.
+ */
+auth.post('/recovery/start', async (c) => {
+  await limitByIp(c, 'login-ip', 30, 900)
+  const body = await readBody(c, loginSchema)
+  const email = normalizeEmail(body.email) ?? body.email.toLowerCase()
+  await rateLimit(c, 'login-account', email, 10, 900)
+  const account = await c.env.DB.prepare(`SELECT ${ACCOUNT_COLUMNS} FROM users WHERE email = ?`).bind(email).first<AccountRow>()
+  if (!(await verifyPassword(body.password, account?.password_hash ?? null)) || !account) throw new ApiError(401, 'invalid_credentials')
+  if (!account.totp_enabled_at) throw new ApiError(409, 'two_step_not_on')
+  if (account.is_platform_admin) throw new ApiError(403, 'recovery_not_available')
+  const { link, validFrom } = await createLink(c.env, account.id, 'recover_two_step')
+  await auditStatement(c.env.DB, { tenantId: null, actorId: account.id, action: 'user.recovery_started' }).run()
+  const date = new Intl.DateTimeFormat(LOCALES[account.language], { dateStyle: 'long', timeStyle: 'short', timeZone: 'UTC' }).format(validFrom)
+  await sendSystemEmail(c.env, { kind: 'recovery_started', to: account.email, language: account.language, vars: { link, date: `${date} UTC` } })
+  return c.json({ validFrom: validFrom.toISOString() })
+})
+
+auth.post('/recovery/finish', async (c) => {
+  await limitByIp(c, 'login-ip', 30, 900)
+  const body = await readBody(c, linkPasswordSchema)
+  const { hash, account, validFrom } = await findLink(c.env, body.token, 'recover_two_step')
+  await rateLimit(c, 'login-account', account.email, 10, 900)
+  if (!(await verifyPassword(body.password, account.password_hash))) throw new ApiError(401, 'password_wrong')
+  if (validFrom > new Date().toISOString()) throw new ApiError(409, 'recovery_too_early')
+  if (account.is_platform_admin) throw new ApiError(403, 'recovery_not_available')
+  const db = c.env.DB
+  const stillValid = 'EXISTS (SELECT 1 FROM auth_tokens WHERE token_hash = ?2)'
+  const [changed] = await db.batch([
+    db.prepare(`UPDATE users SET totp_secret = NULL, totp_enabled_at = NULL, totp_last_step = 0 WHERE id = ?1 AND ${stillValid}`).bind(account.id, hash),
+    db.prepare(`DELETE FROM recovery_codes WHERE user_id = ?1 AND ${stillValid}`).bind(account.id, hash),
+    db.prepare(`DELETE FROM sessions WHERE user_id = ?1 AND ${stillValid}`).bind(account.id, hash),
+    db.prepare('DELETE FROM auth_tokens WHERE token_hash = ?').bind(hash),
+    auditStatement(db, { tenantId: null, actorId: account.id, action: 'user.two_step_recovered' }),
+  ])
+  if (changed!.meta.changes === 0) throw new ApiError(404, 'link_invalid')
+  inBackground(c, () => sendNotice(c.env, 'two_step_off', account))
+  return c.json({ ok: true })
+})
+
+auth.post('/recovery/cancel', requireUser, async (c) => {
+  await cancelRecovery(c.env, c.get('user').id).run()
   return c.json({ ok: true })
 })
 
@@ -165,8 +324,9 @@ auth.get('/security', requireUser, async (c) => {
   )
     .bind(c.get('tokenHash'), userId, new Date(now).toISOString(), new Date(now - IDLE_DAYS * DAY).toISOString())
     .all<{ current: number; createdAt: string; lastSeenAt: string }>()
+  const recoveryFrom = await c.env.DB.prepare(`SELECT valid_from FROM auth_tokens WHERE user_id = ? AND purpose = 'recover_two_step' AND expires_at > ?`).bind(userId, new Date(now).toISOString()).first<string>('valid_from')
   const recoveryCodes = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM recovery_codes WHERE user_id = ?').bind(userId).first<number>('n')
-  return c.json({ sessions: sessions.map((s) => ({ ...s, current: s.current === 1 })), twoStep: (await getAccount(c.env, userId)).totp_enabled_at !== null, recoveryCodes })
+  return c.json({ sessions: sessions.map((s) => ({ ...s, current: s.current === 1 })), twoStep: (await getAccount(c.env, userId)).totp_enabled_at !== null, recoveryCodes, recoveryFrom })
 })
 
 const endOtherSessions = (c: Context<AppContext>) => c.env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?').bind(c.get('user').id, c.get('tokenHash'))
@@ -215,6 +375,7 @@ auth.post('/two-step/enable', requireUser, async (c) => {
 auth.post('/two-step/disable', requireUser, async (c) => {
   const body = await readBody(c, reauthSchema)
   const user = c.get('user')
+  if (user.isPlatformAdmin) throw new ApiError(409, 'two_step_required')
   await rateLimit(c, 'password', user.id, 10, 900)
   await reauthenticate(c.env, user.id, body)
   await c.env.DB.batch([
@@ -222,6 +383,7 @@ auth.post('/two-step/disable', requireUser, async (c) => {
     c.env.DB.prepare('DELETE FROM recovery_codes WHERE user_id = ?').bind(user.id),
     auditStatement(c.env.DB, { tenantId: null, actorId: user.id, action: 'user.two_step_off' }),
   ])
+  inBackground(c, () => sendNotice(c.env, 'two_step_off', user))
   return c.json({ ok: true })
 })
 
@@ -282,5 +444,7 @@ auth.post('/invitations/accept', async (c) => {
   )
   await db.batch(statements)
   await startSession(c, userId, inv.tenant_id)
+  // The invitation link was handed over by the owner, so it does not prove who holds the mailbox.
+  if (!existing) inBackground(c, () => sendVerification(c.env, { id: userId, email: inv.email, language: body.language }))
   return c.json({ ok: true })
 })

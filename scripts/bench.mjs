@@ -29,10 +29,18 @@ try {
     if (!res.ok) throw new Error(`${method} ${url}: ${res.status} ${text.slice(0, 200)}`)
     return { ms: performance.now() - started, kb: text.length / 1024, res, data: text.startsWith('{') ? JSON.parse(text) : null }
   }
-  const signup = await call('POST', '/auth/signup', {
+  await call('POST', '/auth/signup', {
     userName: 'Bench', email: 'bench@example.com', password: 'bench-password-1', language: 'en',
     business: { name: 'Bench', businessType: 'salon', country: 'NL', timezone: 'Europe/Amsterdam', defaultLanguage: 'en' },
   })
+  // The account exists only after the link in the simulated email.
+  let mail
+  for (let i = 0; !mail && i < 100; i++) {
+    await new Promise((r) => setTimeout(r, 50))
+    mail = (await call('GET', '/dev/mailbox')).data.emails[0]
+  }
+  const token = mail.body.match(/confirm-signup\/([\w-]+)/)[1]
+  const signup = await call('POST', '/auth/signup/confirm', { token, password: 'bench-password-1' })
   cookie = signup.res.headers.get('set-cookie').split(';')[0]
   const me = await call('GET', '/auth/me')
   csrf = me.data.csrfToken

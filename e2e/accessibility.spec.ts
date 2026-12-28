@@ -19,7 +19,7 @@ async function problems(page: Page): Promise<string[]> {
 test('pages have no accessibility problems that can be detected automatically', async ({ page }) => {
   test.slow()
   const found: string[] = []
-  for (const path of ['/login', '/signup']) {
+  for (const path of ['/login', '/signup', '/confirm-signup/x', '/forgot-password', '/reset-password/x', '/verify-email/x', '/lost-code', '/recover/x', '/mailbox']) {
     await page.goto(path)
     found.push(...(await problems(page)))
   }

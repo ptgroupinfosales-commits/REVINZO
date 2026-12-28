@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
-import { addMember, Client, createBusiness, createCustomer, expectCode, PASSWORD, unique } from './helpers'
+import { addMember, Client, createBusiness, createCustomer, expectCode, PASSWORD, unique, withTwoStep } from './helpers'
 
 describe('authentication', () => {
   it('creates a business, then signs in and out', async () => {
@@ -242,6 +242,11 @@ describe('platform administration', () => {
 
     const admin = await createBusiness('PT')
     await env.DB.prepare('UPDATE users SET is_platform_admin = 1 WHERE id = ?').bind((await admin.owner.ok('GET', '/auth/me')).user.id).run()
+    // An administrator without two-step sign-in can do nothing, and cannot switch it off afterwards.
+    expectCode(await admin.owner.get('/platform'), 403, 'two_step_required')
+    expectCode(await admin.owner.post('/platform/sending', { paused: true }), 403, 'two_step_required')
+    const { recoveryCodes } = await withTwoStep(admin)
+    expectCode(await admin.owner.post('/auth/two-step/disable', { password: PASSWORD, code: recoveryCodes[0] }), 409, 'two_step_required')
     const overview = await admin.owner.ok('GET', '/platform')
     expect(overview.tenants.find((t: { id: string }) => t.id === b.id)).toMatchObject({ name: 'Watched', customers: 1 })
     expect(JSON.stringify(overview)).not.toContain('Private')

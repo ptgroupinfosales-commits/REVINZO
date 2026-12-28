@@ -63,6 +63,8 @@ interface SessionRow {
   name: string
   language: AppContext['Variables']['user']['language']
   is_platform_admin: number
+  two_step: number
+  email_verified: number
 }
 
 export const requireUser: MiddlewareHandler<AppContext> = async (c, next) => {
@@ -71,7 +73,7 @@ export const requireUser: MiddlewareHandler<AppContext> = async (c, next) => {
   const tokenHash = await sha256(token)
   const t = Date.now()
   const row = await c.env.DB.prepare(
-    `SELECT s.user_id, s.tenant_id, s.csrf_token, s.last_seen_at, u.email, u.name, u.language, u.is_platform_admin
+    `SELECT s.user_id, s.tenant_id, s.csrf_token, s.last_seen_at, u.email, u.name, u.language, u.is_platform_admin, u.totp_enabled_at IS NOT NULL AS two_step, u.email_verified_at IS NOT NULL AS email_verified
      FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ? AND s.expires_at > ? AND s.last_seen_at > ?`,
   )
@@ -96,6 +98,8 @@ export const requireUser: MiddlewareHandler<AppContext> = async (c, next) => {
     name: row.name,
     language: row.language,
     isPlatformAdmin: row.is_platform_admin === 1,
+    twoStep: row.two_step === 1,
+    emailVerified: row.email_verified === 1,
   })
   await next()
 }
@@ -166,6 +170,8 @@ export const allow =
   (permission: Permission): MiddlewareHandler<AppContext> =>
   async (c, next) => {
     if (!can(c.get('role'), permission)) throw new ApiError(403, 'forbidden')
+    // What only an owner may do also needs a confirmed mailbox.
+    if (!can('manager', permission) && !c.get('user').emailVerified) throw new ApiError(403, 'email_not_verified')
     await next()
   }
 
@@ -179,5 +185,6 @@ export const requireModule =
 export const requirePlatformAdmin: MiddlewareHandler<AppContext> = async (c, next) => {
   // 404 instead of 403: ordinary users should not learn that the area exists.
   if (!c.get('user').isPlatformAdmin) throw new ApiError(404, 'not_found')
+  if (!c.get('user').twoStep) throw new ApiError(403, 'two_step_required')
   await next()
 }

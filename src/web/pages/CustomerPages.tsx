@@ -464,6 +464,7 @@ export function CustomerPage() {
                   </dl>
                 </Card>
                 <Card title={t('consent.title')}>
+                  {d.consentRequest && <Notice tone="warn">{t('consent.waiting', { date: date(d.consentRequest.expiresAt, tz) })}</Notice>}
                   {PURPOSES.map((purpose) => (
                     <div key={purpose}>
                       <h3>{t(`purpose.${purpose}`)}</h3>
@@ -500,6 +501,7 @@ export function CustomerPage() {
                               {t(`consent.${e.action}`)} · {t(`channel.${e.channel}`)} · {t(`purpose.${e.purpose}`)}
                               <small>
                                 {dateTime(e.createdAt, tz)} · {tx(`consentSource.${e.source}`)} · {tx(`evidence.${e.evidence}`, e.evidence)}
+                                {e.confirmedAt && ` · ${t('consent.confirmed')}`}
                               </small>
                             </span>
                           </li>
@@ -654,6 +656,7 @@ function ConsentDialog({ customerId, channel, purpose, action, onClose, onSaved 
         }}
       >
         <p>{t(action === 'granted' ? 'consent.recordBody' : 'consent.withdrawBody')}</p>
+        {action === 'granted' && purpose === 'marketing' && channel === 'email' && <p className="hint">{t('consent.recordEmail')}</p>}
         <TextField label={t('consent.evidence')} name="evidence" placeholder={t(action === 'granted' ? 'consent.evidenceExample' : 'consent.withdrawExample')} minLength={3} maxLength={500} required />
         <ErrorNotice error={error} />
         <div className="actions end">

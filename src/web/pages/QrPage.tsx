@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { renderSVG } from 'uqr'
+import type { Channel } from '../../shared/constants'
 import type { QrConfig } from '../../shared/settings'
 import { QrImage } from '../components/QrImage'
 import { Badge, Button, Card, Check, Empty, ErrorNotice, Load, Notice, PageHead, TextArea, TextField } from '../components/ui'
@@ -67,9 +68,11 @@ function Checkins() {
   const { business } = useBusiness()
   const data = useApi<{ checkins: Checkin[] }>('/qr/checkins')
   const { busy, error, run } = useAction()
+  const [result, setResult] = useState<{ pending?: Channel[]; blocked?: Channel[] }>({})
   const act = (path: string, body = {}) =>
     void run(async () => {
-      await api.post(path, body)
+      setResult({})
+      setResult(await api.post<{ pending?: Channel[]; blocked?: Channel[] }>(path, body))
       data.reload()
     })
   return (
@@ -83,6 +86,8 @@ function Checkins() {
     >
       <p className="hint">{t('qr.checkinsHint')}</p>
       <ErrorNotice error={error} />
+      {result.pending && result.pending.length > 0 && <Notice>{t('qr.pending')}</Notice>}
+      {result.blocked && result.blocked.length > 0 && <Notice tone="warn">{t('qr.blocked', { channels: result.blocked.map((c) => t(`channel.${c}`)).join(', ') })}</Notice>}
       <Load {...data}>
         {(d) =>
           d.checkins.length === 0 ? (

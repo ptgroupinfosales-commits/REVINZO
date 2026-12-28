@@ -61,11 +61,14 @@ interface SecurityState {
   sessions: { current: boolean; createdAt: string; lastSeenAt: string }[]
   twoStep: boolean
   recoveryCodes: number
+  /** Someone asked to switch two-step sign-in off without a code; works from this moment. */
+  recoveryFrom: string | null
 }
 export const useSecurity = () => useApi<SecurityState>('/auth/security')
 
-export function SecurityCards() {
-  const { t, date } = useI18n()
+export function SecurityCards({ onChange }: { onChange?: () => void }) {
+  const { t, date, dateTime } = useI18n()
+  const { me } = useSession()
   const data = useSecurity()
   const [dialog, setDialog] = useState<'on' | 'off' | null>(null)
   const [setup, setSetup] = useState<{ secret: string; uri: string } | null>(null)
@@ -79,6 +82,27 @@ export function SecurityCards() {
           <Card title={t('twoStep.title')} action={<Badge tone={d.twoStep ? 'good' : 'neutral'}>{t(d.twoStep ? 'twoStep.on' : 'twoStep.off')}</Badge>}>
             <div className="stack">
               <p>{t('twoStep.body')}</p>
+              {d.recoveryFrom && (
+                <Notice
+                  tone="bad"
+                  action={
+                    <Button
+                      variant="secondary"
+                      busy={others.busy}
+                      onClick={() =>
+                        void others.run(async () => {
+                          await api.post('/auth/recovery/cancel')
+                          data.reload()
+                        })
+                      }
+                    >
+                      {t('recover.cancel')}
+                    </Button>
+                  }
+                >
+                  {t('recover.pending', { date: dateTime(d.recoveryFrom) })}
+                </Notice>
+              )}
               {codes && (
                 <Notice tone="warn">
                   <strong>{t('twoStep.saveCodes')}</strong>
@@ -89,6 +113,7 @@ export function SecurityCards() {
                       </li>
                     ))}
                   </ul>
+                  {onChange && <Button onClick={onChange}>{t('twoStep.saved')}</Button>}
                 </Notice>
               )}
               {d.twoStep && !codes && <p className="hint">{t('twoStep.codesLeft', { n: d.recoveryCodes })}</p>}
@@ -122,7 +147,8 @@ export function SecurityCards() {
                   </div>
                 </form>
               )}
-              {!setup && (
+              {d.twoStep && me?.user.isPlatformAdmin && <p className="hint">{t('twoStep.adminHint')}</p>}
+              {!setup && !(d.twoStep && me?.user.isPlatformAdmin) && (
                 <div className="actions">
                   <Button variant="secondary" onClick={() => setDialog(d.twoStep ? 'off' : 'on')}>
                     {t(d.twoStep ? 'twoStep.turnOff' : 'twoStep.setUp')}

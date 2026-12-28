@@ -146,7 +146,8 @@ export async function eraseCustomer(
     env.DB.prepare(
       `UPDATE appointments SET customer_id = NULL, external_source = NULL, external_id = NULL WHERE tenant_id = ? AND customer_id = ?`,
     ).bind(tenant.id, id),
-    // Tags, consents, messages, deliveries, feedback and campaign membership go with the row (ON DELETE CASCADE).
+    env.DB.prepare('DELETE FROM mock_emails WHERE recipient = ?').bind(c.email),
+    // Tags, consents, consent requests, messages, deliveries, feedback and campaign membership go with the row (ON DELETE CASCADE).
     env.DB.prepare('DELETE FROM customers WHERE tenant_id = ? AND id = ?').bind(tenant.id, id),
     auditStatement(env.DB, {
       tenantId: tenant.id,
@@ -165,19 +166,20 @@ export async function eraseCustomer(
 export async function exportCustomer(env: Env, tenantId: string, id: string): Promise<Record<string, unknown>> {
   const customer = await getCustomer(env, tenantId, id)
   const q = (sql: string) => env.DB.prepare(sql).bind(tenantId, id)
-  const [tags, appointments, consents, consentEvents, messages, feedback, checkins, campaigns] = await env.DB.batch([
+  const [tags, appointments, consents, consentEvents, messages, feedback, checkins, campaigns, consentRequests] = await env.DB.batch([
     q('SELECT tag FROM customer_tags WHERE tenant_id = ? AND customer_id = ?'),
     q(`SELECT a.start_at, a.status, a.source, s.name AS service, m.name AS staff FROM appointments a
        LEFT JOIN services s ON s.tenant_id = a.tenant_id AND s.id = a.service_id
        LEFT JOIN staff_members m ON m.tenant_id = a.tenant_id AND m.id = a.staff_id
        WHERE a.tenant_id = ? AND a.customer_id = ? ORDER BY a.start_at`),
     q('SELECT channel, purpose, status, updated_at FROM consents WHERE tenant_id = ? AND customer_id = ?'),
-    q('SELECT channel, purpose, action, source, evidence, created_at FROM consent_events WHERE tenant_id = ? AND customer_id = ? ORDER BY created_at'),
+    q('SELECT channel, purpose, action, source, evidence, created_at, confirmed_at FROM consent_events WHERE tenant_id = ? AND customer_id = ? ORDER BY created_at'),
     q('SELECT kind, channel, purpose, status, reason, subject, body, created_at, dispatched_at FROM messages WHERE tenant_id = ? AND customer_id = ? ORDER BY created_at'),
     q('SELECT rating, comment, created_at FROM feedback WHERE tenant_id = ? AND customer_id = ?'),
     q('SELECT first_name, last_name, email, phone, language, consents, consent_text, status, created_at FROM checkins WHERE tenant_id = ? AND customer_id = ?'),
     q(`SELECT c.name, c.status FROM campaign_recipients r JOIN campaigns c ON c.id = r.campaign_id AND c.tenant_id = r.tenant_id
        WHERE r.tenant_id = ? AND r.customer_id = ?`),
+    q('SELECT source, evidence, created_at, expires_at FROM consent_requests WHERE tenant_id = ? AND customer_id = ?'),
   ])
   return {
     exportedAt: new Date().toISOString(),
@@ -190,6 +192,7 @@ export async function exportCustomer(env: Env, tenantId: string, id: string): Pr
     feedback: feedback!.results,
     checkins: checkins!.results,
     campaigns: campaigns!.results,
+    consentRequests: consentRequests!.results,
   }
 }
 
