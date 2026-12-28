@@ -16,9 +16,15 @@ are prepared but **have not been run**.
 
 - A Cloudflare account and permission to use it. Password hashing uses more processor time than the free plan allows, so
   expect to need the paid Workers plan.
-- A web address for each environment.
+- TEST uses the free `workers.dev` address of the account. PRODUCTION needs its own domain.
+- An API token with only **Workers Scripts: Edit** and **D1: Edit**, limited to one account, with an end date.
+
+A Cloudflare token covers a whole account, not one app. If ABOOKBEAUTY or Smart Publish run in the same account, the token could
+also change them. Use a separate Cloudflare account for REVINZO.
 
 ## TEST, after approval
+
+Configuration checked with `npx wrangler deploy --env test --dry-run` on 28 December 2026: it packages correctly.
 
 ```bash
 npx wrangler d1 create revinzo-test-db

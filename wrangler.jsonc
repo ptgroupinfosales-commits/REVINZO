@@ -29,6 +29,8 @@
     // TEST — not created or deployed yet. See docs/DEPLOYMENT.md.
     "test": {
       "name": "revinzo-test",
+      // Free address: https://revinzo-test.<account subdomain>.workers.dev
+      "workers_dev": true,
       "vars": { "APP_ENV": "test", "SIGNUP_ENABLED": "true", "PUBLIC_ORIGIN": "https://REPLACE_WITH_TEST_HOST" },
       "d1_databases": [
         {
