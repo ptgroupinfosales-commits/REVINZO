@@ -6,6 +6,7 @@ const MANAGER = [
   ...STAFF,
   'growth.read',
   'customers.import',
+  'customers.merge',
   'campaigns.read',
   'campaigns.write',
   'care.read',
@@ -29,6 +30,7 @@ const OWNER = [
   'settings.write',
   'team.manage',
   'audit.read',
+  'business.delete',
 ] as const
 
 export type Permission = (typeof OWNER)[number]

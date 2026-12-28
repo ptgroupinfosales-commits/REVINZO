@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { CHANNELS, ROLES } from '../../shared/constants'
 import { normalizeEmail, normalizePhone } from '../../shared/domain/phone'
 import { MODULE_KEYS, moduleDef } from '../../shared/modules'
-import { businessSchema, inviteSchema, serviceSchema, staffSchema } from '../../shared/schemas'
+import { businessSchema, inviteSchema, reauthSchema, serviceSchema, staffSchema } from '../../shared/schemas'
 import { settingsSchema } from '../../shared/settings'
 import type { AppContext } from '../env'
 import { auditStatement } from '../lib/audit'
@@ -11,7 +11,9 @@ import { allow } from '../lib/auth'
 import { newId, randomToken, sha256 } from '../lib/crypto'
 import { ApiError, notFound } from '../lib/errors'
 import { DAY_MS } from '../../shared/constants'
+import { rateLimit } from '../lib/rate-limit'
 import { readBody } from '../lib/util'
+import { reauthenticate } from '../services/account'
 import { addressHash, suppressStatement } from '../services/consent'
 import { expiredCustomerSql, retentionCutoff } from '../services/customers'
 
@@ -190,6 +192,31 @@ business.post('/sending/resume', allow('sending.resume'), async (c) => {
   await c.env.DB.batch([
     c.env.DB.prepare('UPDATE tenants SET sending_paused = 0, sending_paused_at = NULL, updated_at = ? WHERE id = ?').bind(new Date().toISOString(), t),
     auditStatement(c.env.DB, { tenantId: t, actorId: c.get('user').id, action: 'sending.resumed' }),
+  ])
+  return c.json({ ok: true })
+})
+
+// --- Closing the business ---
+
+/**
+ * Everything of the business goes with the tenant row, and so do accounts that existed only for this business.
+ * Asks for the exact name and the password, because it cannot be undone.
+ */
+business.post('/delete', allow('business.delete'), async (c) => {
+  const body = await readBody(c, reauthSchema.extend({ name: z.string().max(100) }))
+  const t = c.get('tenant')
+  const userId = c.get('user').id
+  await rateLimit(c, 'password', userId, 10, 900)
+  if (body.name.trim() !== t.name) throw new ApiError(422, 'validation_failed', [{ path: 'name', code: 'name_mismatch' }])
+  await reauthenticate(c.env, userId, body)
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `DELETE FROM users WHERE is_platform_admin = 0 AND id IN (SELECT user_id FROM memberships WHERE tenant_id = ?1)
+         AND NOT EXISTS (SELECT 1 FROM memberships o WHERE o.user_id = users.id AND o.tenant_id <> ?1)`,
+    ).bind(t.id),
+    c.env.DB.prepare('DELETE FROM tenants WHERE id = ?').bind(t.id),
+    // Kept without a tenant: only that it happened.
+    auditStatement(c.env.DB, { tenantId: null, actorId: userId, action: 'business.deleted', targetType: 'business', targetId: t.id }),
   ])
   return c.json({ ok: true })
 })

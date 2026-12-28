@@ -1,5 +1,6 @@
 import { DAY_MS } from '../shared/constants'
-import type { Env } from './env'
+import type { ModuleKey } from '../shared/modules'
+import type { Env, Tenant } from './env'
 import { loadModules, loadTenant } from './lib/auth'
 import { log } from './lib/log'
 import type { MessageProvider } from './providers/message-provider'
@@ -11,29 +12,97 @@ const IMPORT_ROW_DAYS = 30
 const CHECKIN_DAYS = 90
 const ERASE_PER_RUN = 25
 
-/** Runs every five minutes. Each step can be repeated safely and one tenant's failure does not stop the others. */
-export async function runScheduledJobs(env: Env, provider: MessageProvider, now: Date): Promise<void> {
-  const topOfHour = now.getUTCMinutes() < 5
-  const { results } = await env.DB.prepare(`SELECT id FROM tenants WHERE status = 'active'`).all<{ id: string }>()
-  for (const { id } of results) {
+/** Cloudflare limits the database queries of one run. We stop well before that and continue in the next minute. */
+export const QUERY_BUDGET = 600
+const BATCH = 30
+const CARE_EVERY_MS = 5 * 60_000
+const HOURLY_MS = 55 * 60_000
+
+function countQueries(env: Env): { env: Env; used: () => number } {
+  let n = 0
+  const DB = new Proxy(env.DB, {
+    get(db, key) {
+      if (key === 'prepare') n++
+      const value: unknown = Reflect.get(db, key, db)
+      return typeof value === 'function' ? (value.bind(db) as unknown) : value
+    },
+  })
+  return { env: { ...env, DB }, used: () => n }
+}
+
+/**
+ * Runs every minute, only for businesses that have something to do. Those that waited longest go first, and each gets
+ * one batch per round. Every step can be repeated safely, and one business's failure does not stop the others.
+ */
+export async function runScheduledJobs(rawEnv: Env, provider: MessageProvider, now: Date): Promise<void> {
+  const { env, used } = countQueries(rawEnv)
+  const room = () => used() < QUERY_BUDGET
+  const iso = now.toISOString()
+  const ago = (ms: number) => new Date(now.getTime() - ms).toISOString()
+  const { results } = await env.DB.prepare(
+    `SELECT id, sends, planned, hourly FROM (
+       SELECT t.id, t.jobs_ran_at,
+         t.sending_paused = 0 AND (
+           t.id IN (SELECT tenant_id FROM messages WHERE status = 'queued' AND next_attempt_at <= ?1)
+           OR t.id IN (SELECT tenant_id FROM messages WHERE status IN ('leased','dispatching') AND lease_until < ?1)
+           OR t.id IN (SELECT tenant_id FROM campaigns WHERE status = 'scheduled' AND scheduled_at <= ?1)
+           OR t.id IN (SELECT c.tenant_id FROM campaigns c WHERE c.status = 'sending' AND NOT EXISTS (
+                SELECT 1 FROM messages m WHERE m.tenant_id = c.tenant_id AND m.campaign_id = c.id AND m.status IN ('queued','leased','dispatching')))
+         ) AS sends,
+         (t.planned_at IS NULL OR t.planned_at <= ?2) AND (
+           (t.sending_paused = 0 AND t.id IN (SELECT tenant_id FROM care_rules WHERE enabled = 1))
+           OR COALESCE(t.settings ->> '$.privacy.customerRetentionMonths', 0) > 0) AS planned,
+         (t.hourly_ran_at IS NULL OR t.hourly_ran_at <= ?3) AS hourly
+       FROM tenants t WHERE t.status = 'active')
+     WHERE sends OR planned ORDER BY jobs_ran_at IS NOT NULL, jobs_ran_at LIMIT 500`,
+  )
+    .bind(iso, ago(CARE_EVERY_MS), ago(HOURLY_MS))
+    .all<{ id: string; sends: number; planned: number; hourly: number }>()
+
+  let round: { tenant: Tenant; modules: Record<ModuleKey, boolean> }[] = []
+  const failed = (id: string, error: unknown) => log('error', 'tenant_job_failed', { tenantId: id, error: String(error) })
+  const send = async (list: typeof round) => {
+    const more: typeof round = []
+    for (const [i, item] of list.entries()) {
+      if (!room()) return [...more, ...list.slice(i)]
+      try {
+        if ((await processTenant(env, item.tenant, item.modules, provider, now, BATCH)).claimed === BATCH) more.push(item)
+      } catch (error) {
+        failed(item.tenant.id, error)
+      }
+    }
+    return more
+  }
+
+  for (const { id, sends, planned, hourly } of results) {
+    if (!room()) break
     try {
+      // First, so a business that keeps failing moves to the back of the line.
+      await env.DB.prepare(
+        `UPDATE tenants SET jobs_ran_at = ?1, planned_at = CASE WHEN ?2 = 1 THEN ?1 ELSE planned_at END,
+           hourly_ran_at = CASE WHEN ?3 = 1 THEN ?1 ELSE hourly_ran_at END WHERE id = ?4`,
+      )
+        .bind(iso, planned ? 1 : 0, planned && hourly ? 1 : 0, id)
+        .run()
       const tenant = await loadTenant(env, id)
       if (!tenant) continue
       const modules = await loadModules(env, id)
-      if (modules.care && !tenant.sendingPaused) await planCare(env, tenant, now, topOfHour)
-      await processTenant(env, tenant, modules, provider, now)
+      // What is planned here goes out in the next minute.
+      if (planned && modules.care && !tenant.sendingPaused) await planCare(env, tenant, now, hourly === 1)
+      if (sends) round.push(...(await send([{ tenant, modules }])))
       const months = tenant.settings.privacy.customerRetentionMonths
-      if (topOfHour && months > 0) {
+      if (planned && hourly && months > 0) {
         const expired = await env.DB.prepare(`${expiredCustomerSql} LIMIT ${ERASE_PER_RUN}`)
           .bind(id, retentionCutoff(months, now))
           .all<{ id: string }>()
-        for (const c of expired.results) await eraseCustomer(env, tenant, c.id, { id: null, type: 'system', reason: 'retention' })
+        for (const c of expired.results) if (room()) await eraseCustomer(env, tenant, c.id, { id: null, type: 'system', reason: 'retention' })
       }
     } catch (error) {
-      log('error', 'tenant_job_failed', { tenantId: id, error: String(error) })
+      failed(id, error)
     }
   }
-  if (topOfHour) await cleanUp(env, now)
+  while (round.length && room()) round = await send(round)
+  if (now.getUTCMinutes() === 0) await cleanUp(env, now)
 }
 
 export async function cleanUp(env: Env, now: Date): Promise<void> {

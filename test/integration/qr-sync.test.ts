@@ -168,12 +168,12 @@ describe('migrations', () => {
   it('are applied, repeatable and leave a consistent database', async () => {
     await applyD1Migrations(env.DB, env.TEST_MIGRATIONS)
     const { results } = await env.DB.prepare('SELECT name FROM d1_migrations ORDER BY id').all<{ name: string }>()
-    expect(results.map((r) => r.name)).toEqual(['0001_accounts.sql', '0002_crm.sql', '0003_messaging.sql', '0004_qr_sync.sql'])
+    expect(results.map((r) => r.name)).toEqual(['0001_accounts.sql', '0002_crm.sql', '0003_messaging.sql', '0004_qr_sync.sql', '0005_job_schedule.sql', '0006_two_step_sign_in.sql'])
     expect((await env.DB.prepare('PRAGMA foreign_key_check').all()).results).toEqual([])
   })
 
   it('give every business table a tenant', async () => {
-    const shared = new Set(['tenants', 'users', 'sessions', 'platform_state', 'rate_limits', 'd1_migrations'])
+    const shared = new Set(['tenants', 'users', 'sessions', 'recovery_codes', 'platform_state', 'rate_limits', 'd1_migrations'])
     const { results } = await env.DB.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'`).all<{ name: string }>()
     for (const { name } of results.filter((r) => !shared.has(r.name))) {
       const columns = (await env.DB.prepare(`SELECT name FROM pragma_table_info('${name}')`).all<{ name: string }>()).results.map((c) => c.name)

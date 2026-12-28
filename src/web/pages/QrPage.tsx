@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { encode, renderSVG } from 'uqr'
+import { renderSVG } from 'uqr'
 import type { QrConfig } from '../../shared/settings'
+import { QrImage } from '../components/QrImage'
 import { Badge, Button, Card, Check, Empty, ErrorNotice, Load, Notice, PageHead, TextArea, TextField } from '../components/ui'
 import { api } from '../lib/api'
 import { useAction, useApi } from '../lib/hooks'
@@ -14,18 +15,6 @@ interface QrData {
   url: string
   published: boolean
   config: QrConfig
-}
-
-function QrImage({ url }: { url: string }) {
-  const { t } = useI18n()
-  const { data, size } = encode(url, { ecc: 'M', border: 2 })
-  const path = data.flatMap((row, y) => row.flatMap((on, x) => (on ? [`M${x} ${y}h1v1h-1z`] : []))).join('')
-  return (
-    <svg className="qr" viewBox={`0 0 ${size} ${size}`} role="img" aria-label={t('qr.imageLabel')} shapeRendering="crispEdges">
-      <rect width={size} height={size} fill="#fff" />
-      <path d={path} fill="#16211c" />
-    </svg>
-  )
 }
 
 function download(url: string, name: string) {
@@ -53,7 +42,7 @@ export function QrPage() {
           {(d) => (
             <Card title={t('qr.code')} action={<Badge tone={d.published ? 'good' : 'neutral'}>{t(d.published ? 'qr.published' : 'qr.hidden')}</Badge>}>
               <div className="stack">
-                <QrImage url={d.url} />
+                <QrImage value={d.url} label={t('qr.imageLabel')} />
                 <p className="hint">{t('qr.permanent')}</p>
                 <a href={d.url} target="_blank" rel="noopener noreferrer" className="wrap">
                   {d.url}

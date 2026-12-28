@@ -123,9 +123,14 @@ export function CustomersPage() {
   )
 }
 
+interface DuplicateGroup {
+  value: string
+  members: { id: string; name: string; visits: number }[]
+}
+
 export function DuplicatesPage() {
   const { t } = useI18n()
-  const data = useApi<{ groups: { value: string; members: { id: string; name: string }[] }[] }>('/customers/duplicates')
+  const data = useApi<{ groups: DuplicateGroup[] }>('/customers/duplicates')
   return (
     <>
       <PageHead title={t('customers.duplicates')} back={{ to: '/customers', label: t('nav.customers') }} />
@@ -134,27 +139,80 @@ export function DuplicatesPage() {
           d.groups.length === 0 ? (
             <Empty>{t('customers.noDuplicates')}</Empty>
           ) : (
-            <Card>
+            <div className="stack">
               <p className="hint">{t('customers.duplicatesHint')}</p>
-              <ul className="rows">
-                {d.groups.map((g) => (
-                  <li key={g.value}>
-                    <strong>{g.value}</strong>
-                    <span className="actions">
-                      {g.members.map((m) => (
-                        <Link key={m.id} to={`/customers/${m.id}`}>
-                          {m.name}
-                        </Link>
-                      ))}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </Card>
+              {d.groups.map((g) => (
+                <DuplicateCard key={`${g.value}:${g.members.map((m) => m.id).join()}`} group={g} onMerged={data.reload} />
+              ))}
+            </div>
           )
         }
       </Load>
     </>
+  )
+}
+
+/** Merges one profile at a time, so a person can stop when two people really do share a phone. */
+function DuplicateCard({ group, onMerged }: { group: DuplicateGroup; onMerged: () => void }) {
+  const { t } = useI18n()
+  const { can } = useBusiness()
+  const [asking, setAsking] = useState<{ keep: DuplicateGroup['members'][number]; other: DuplicateGroup['members'][number] } | null>(null)
+  const { busy, error, run, clear } = useAction()
+  // The profile with the most visits is the likely main one.
+  const [first, ...others] = [...group.members].sort((a, b) => b.visits - a.visits)
+  const [keepId, setKeepId] = useState(first!.id)
+  const keep = group.members.find((m) => m.id === keepId)!
+  return (
+    <Card title={group.value}>
+      <ul className="rows">
+        {[first!, ...others].map((m) => (
+          <li key={m.id}>
+            <span>
+              <Link to={`/customers/${m.id}`}>{m.name}</Link>
+              <small>{t('overview.visitsCount', { n: m.visits })}</small>
+            </span>
+            {can('customers.merge') &&
+              (m.id === keepId ? (
+                <Badge tone="good">{t('merge.kept')}</Badge>
+              ) : (
+                <span className="actions">
+                  <Button variant="quiet" aria-label={t('merge.keepThis', { name: m.name })} onClick={() => setKeepId(m.id)}>
+                    {t('merge.keep')}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    aria-label={t('merge.mergeThis', { name: m.name })}
+                    onClick={() => {
+                      clear()
+                      setAsking({ keep, other: m })
+                    }}
+                  >
+                    {t('merge.merge')}
+                  </Button>
+                </span>
+              ))}
+          </li>
+        ))}
+      </ul>
+      {asking && (
+        <Confirm
+          title={t('merge.title')}
+          body={t('merge.body', { keep: asking.keep.name, other: asking.other.name })}
+          confirm={t('merge.confirm')}
+          danger
+          busy={busy}
+          error={error}
+          onClose={() => setAsking(null)}
+          onConfirm={() =>
+            void run(async () => {
+              await api.post(`/customers/${asking.keep.id}/merge`, { otherId: asking.other.id })
+              setAsking(null)
+              onMerged()
+            })
+          }
+        />
+      )}
+    </Card>
   )
 }
 

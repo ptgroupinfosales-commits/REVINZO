@@ -212,6 +212,23 @@ describe('final permission check', () => {
     expect((await messages(b)).map((m) => m.status).sort()).toEqual(['cancelled', 'sent'])
   })
 
+  it('notices a booking, a new address or a deletion made while the batch is running', async () => {
+    const b = await createBusiness()
+    for (const firstName of ['A', 'B', 'C', 'D']) await createCustomer(b, { firstName, visits: [50] })
+    await approvedCampaign(b, rules({ retention: ['due'] }))
+    const p = provider({
+      send: async (m) => {
+        const others = (await messages(b)).filter((x) => x.id !== m.messageId).map((x) => x.customer_id)
+        await b.owner.ok('POST', `/customers/${others[0]}/appointments`, { startAt: daysFromNow(2), status: 'booked' })
+        await b.owner.ok('PUT', `/customers/${others[1]}`, { firstName: 'New', email: `new.${unique()}@example.com` })
+        await b.owner.request('DELETE', `/customers/${others[2]}`)
+        return { ok: true, providerMessageId: 'x' }
+      },
+    })
+    expect(await run(b, new Date(Date.now() + 1000), p)).toMatchObject({ sent: 1 })
+    expect((await messages(b)).filter((m) => m.status === 'sent')).toHaveLength(1)
+  })
+
   it('skips people who booked or came back after approval', async () => {
     const b = await createBusiness()
     const booked = await createCustomer(b, { visits: [50] })

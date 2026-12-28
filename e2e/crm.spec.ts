@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { totpCode } from '../src/worker/lib/totp'
 import { api, dueCustomer, newBusiness, PASSWORD, signIn, unique } from './helpers'
 
 test('sign up, review services, add and find a customer', async ({ page }) => {
@@ -36,7 +37,7 @@ test('sign up, review services, add and find a customer', async ({ page }) => {
   await page.getByLabel('Search name, phone or email').fill('1234567')
   await expect(page.getByText('2 customers', { exact: true })).toBeVisible()
   await page.getByRole('link', { name: 'Possible duplicates' }).click()
-  await expect(page.getByRole('main').getByText('+31612345678')).toBeVisible()
+  await expect(page.getByRole('heading', { name: '+31612345678' })).toBeVisible()
   await page.goto('/customers')
   await page.getByLabel('Search name, phone or email').fill('nobody')
   await expect(page.getByText('No customers match.')).toBeVisible()
@@ -153,4 +154,65 @@ test('sign out ends the session', async ({ page }) => {
   await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
   expect((await page.request.get('/api/customers')).status()).toBe(401)
+})
+
+test('two-step sign-in: set up, sign in with a code, see the devices', async ({ page }) => {
+  const { email } = await newBusiness(page)
+  await page.goto('/settings/account')
+  await page.getByRole('button', { name: 'Set up' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Password').fill(PASSWORD)
+  await dialog.getByRole('button', { name: 'Set up' }).click()
+  await expect(page.getByRole('img', { name: 'Scan this code' })).toBeVisible()
+  const secret = (await page.locator('code').first().textContent())!
+  const step = Math.floor(Date.now() / 30_000)
+  await page.getByRole('textbox', { name: 'Code' }).fill('000000')
+  await page.getByRole('button', { name: 'Turn on' }).click()
+  await expect(page.getByText('This code is not right. Try the newest one.')).toBeVisible()
+  await page.getByRole('textbox', { name: 'Code' }).fill(await totpCode(secret, step))
+  await page.getByRole('button', { name: 'Turn on' }).click()
+  await expect(page.getByText('Save these recovery codes now.')).toBeVisible()
+  await expect(page.locator('.codes li')).toHaveCount(8)
+  await expect(page.getByText('This device')).toBeVisible()
+  const recovery = (await page.locator('.codes li').first().textContent())!
+
+  await page.getByRole('button', { name: 'Sign out', exact: true }).last().click()
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password').fill(PASSWORD)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await page.getByRole('textbox', { name: 'Code' }).fill(recovery)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible()
+})
+
+test('merge two profiles of the same person', async ({ page }) => {
+  await newBusiness(page)
+  const add = (firstName: string) => api<{ id: string }>(page, 'POST', '/customers', { firstName, phone: '+31612345678', allowDuplicate: true })
+  const { id } = await add('Nguyễn')
+  await add('Nguyen Double')
+  await page.goto('/customers/duplicates')
+  // Both have no visits, so either may be proposed as the one to keep. Choose the other first, then this one.
+  const keep = (name: string) => page.getByRole('button', { name: `Keep ${name}` })
+  await expect(keep('Nguyễn').or(keep('Nguyen Double'))).toBeVisible()
+  if (await keep('Nguyễn').isVisible()) await keep('Nguyễn').click()
+  await page.getByRole('button', { name: 'Merge Nguyen Double into' }).click()
+  await expect(page.getByRole('dialog')).toContainText('This cannot be undone.')
+  await page.getByRole('dialog').getByRole('button', { name: 'Merge' }).click()
+  await expect(page.getByText('No customers share a phone number or email.')).toBeVisible()
+  const list = await api<{ customers: { id: string }[] }>(page, 'GET', '/customers?q=nguyen')
+  expect(list.customers.map((c) => c.id)).toEqual([id])
+})
+
+test('delete a business', async ({ page }) => {
+  await newBusiness(page, 'Salon Closing')
+  await page.goto('/settings/privacy')
+  await page.getByRole('button', { name: 'Delete business' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Type “Salon Closing” to confirm').fill('Salon')
+  await dialog.getByLabel('Password').fill(PASSWORD)
+  await dialog.getByRole('button', { name: 'Delete everything' }).click()
+  await expect(dialog.getByText('Type the name exactly as shown.')).toBeVisible()
+  await dialog.getByLabel('Type “Salon Closing” to confirm').fill('Salon Closing')
+  await dialog.getByRole('button', { name: 'Delete everything' }).click()
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
 })

@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import type { Channel, Language } from '../../shared/constants'
 import { parseDateTime } from '../../shared/domain/datetime'
-import { segmentRulesSchema, type SegmentRules } from '../../shared/domain/segments'
+import { noRules } from '../../shared/domain/segment-defaults'
+import type { SegmentRules } from '../../shared/domain/segments'
 import type { MessageContent } from '../../shared/domain/templates'
 import { ChannelSelect, ContentEditor, MessageStatus, RulesEditor } from '../components/shared'
 import { Badge, Button, ButtonLink, Card, Confirm, Empty, ErrorNotice, Load, Notice, PageHead, SelectField, Tabs, TextField, type Tone } from '../components/ui'
@@ -105,7 +106,7 @@ export function NewCampaignPage() {
                   initial={{
                     name: segment?.name ?? (audience === 'due' || audience === 'inactive' ? t(`status.${audience}`) : ''),
                     channel: 'email',
-                    rules: segment?.rules ?? segmentRulesSchema.parse({ retention: audience === 'inactive' ? ['inactive'] : ['due'] }),
+                    rules: segment?.rules ?? { ...noRules(), retention: [audience === 'inactive' ? 'inactive' : 'due'] },
                     content: first?.content ?? { en: { subject: '', body: '' } },
                     scheduledAt: null,
                   }}
@@ -224,7 +225,7 @@ function CampaignEditor({ id, initial, templates, segments, onSaved }: { id?: st
           </Button>
         </div>
       </form>
-      <aside className="stack-lg sticky">
+      <aside className="stack-lg sticky" aria-label={t('campaign.preview')}>
         <Card title={t('campaign.preview')}>
           {preview.error && <ErrorNotice error={preview.error} />}
           {result && (

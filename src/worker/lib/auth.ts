@@ -9,8 +9,8 @@ import { randomToken, safeEqual, sha256 } from './crypto'
 import { ApiError } from './errors'
 
 const ABSOLUTE_DAYS = 30
-const IDLE_DAYS = 7
-const DAY = 86_400_000
+export const IDLE_DAYS = 7
+export const DAY = 86_400_000
 
 const isLocal = (c: Context<AppContext>) => c.env.APP_ENV === 'local'
 /** The __Host- prefix stops sibling subdomains from planting a cookie; it needs HTTPS. */

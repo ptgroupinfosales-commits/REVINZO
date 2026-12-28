@@ -1,7 +1,8 @@
-import { type FormEvent, type ReactNode } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { BUSINESS_TYPES, COUNTRY_CODES, LANGUAGES, type Language } from '../../shared/constants'
 import { Logo } from '../components/Shell'
+import { CodeField, needsCode } from '../components/security'
 import { Button, ErrorNotice, Load, SelectField, TextField } from '../components/ui'
 import { api } from '../lib/api'
 import { useAction, useApi } from '../lib/hooks'
@@ -25,11 +26,11 @@ export function AuthLayout({ title, children }: { title: string; children: React
   const { language, setLanguage, t } = useI18n()
   return (
     <div className="auth">
-      <div className="auth-brand">
+      <header className="auth-brand">
         <Logo />
         <p>{t('brand.tagline')}</p>
         <small>REVINZO by PT-GROUP</small>
-      </div>
+      </header>
       <main className="auth-form">
         <LanguagePicker value={language} onChange={setLanguage} />
         <h1>{title}</h1>
@@ -48,21 +49,25 @@ export function LoginPage() {
   const { t } = useI18n()
   const { refresh } = useSession()
   const { busy, error, run } = useAction()
+  const [askCode, setAskCode] = useState(false)
+  if (!askCode && needsCode(error)) setAskCode(true)
   return (
     <AuthLayout title={t('auth.signIn')}>
       <form
         className="stack"
         onSubmit={(e) => {
-          const { email, password } = form(e)
+          const { email, password, code } = form(e)
           void run(async () => {
-            await api.post('/auth/login', { email, password })
+            await api.post('/auth/login', { email, password, code })
             await refresh()
           })
         }}
       >
         <TextField label={t('field.email')} name="email" type="email" autoComplete="username" required />
         <TextField label={t('field.password')} name="password" type="password" autoComplete="current-password" required />
-        <ErrorNotice error={error} />
+        {askCode && <CodeField error={error} />}
+        {/* Asking for the code is a next step, not a mistake. */}
+        <ErrorNotice error={error?.code === 'code_required' ? null : error} />
         <Button type="submit" busy={busy}>
           {t('auth.signIn')}
         </Button>
@@ -145,6 +150,8 @@ export function InvitePage() {
   const navigate = useNavigate()
   const invitation = useApi<{ email: string; role: 'owner' | 'manager' | 'staff'; businessName: string; hasAccount: boolean }>(`/auth/invitations/${encodeURIComponent(token)}`)
   const { busy, error, run } = useAction()
+  const [askCode, setAskCode] = useState(false)
+  if (!askCode && needsCode(error)) setAskCode(true)
   return (
     <AuthLayout title={t('invite.title')}>
       <Load {...invitation}>
@@ -152,9 +159,9 @@ export function InvitePage() {
           <form
             className="stack"
             onSubmit={(e) => {
-              const { name, password } = form(e)
+              const { name, password, code } = form(e)
               void run(async () => {
-                await api.post('/auth/invitations/accept', { token, name, password, language })
+                await api.post('/auth/invitations/accept', { token, name, password, language, code })
                 await refresh()
                 await navigate('/')
               })
@@ -172,7 +179,8 @@ export function InvitePage() {
               hint={t(inv.hasAccount ? 'invite.existing' : 'auth.passwordHint')}
               required
             />
-            <ErrorNotice error={error} />
+            {askCode && <CodeField error={error} />}
+            <ErrorNotice error={error?.code === 'code_required' ? null : error} />
             <Button type="submit" busy={busy}>
               {t('invite.accept')}
             </Button>

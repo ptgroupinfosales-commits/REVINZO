@@ -21,7 +21,7 @@
       "migrations_dir": "migrations"
     }
   ],
-  "triggers": { "crons": ["*/5 * * * *"] },
+  "triggers": { "crons": ["* * * * *"] },
   // Our own log lines are redacted. Automatic request logs are off: they contain full URLs, and those can hold
   // customer searches and private unsubscribe or feedback links.
   "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false }, "traces": { "enabled": false } },

@@ -4,13 +4,17 @@ import '@fontsource/be-vietnam-pro/400.css'
 import '@fontsource/be-vietnam-pro/500.css'
 import '@fontsource/be-vietnam-pro/600.css'
 import { App } from './App'
-import { I18nProvider } from './lib/i18n'
+import { loadDictionary } from '../shared/i18n/load'
+import { I18nProvider, initialLanguage } from './lib/i18n'
 import { SessionProvider } from './lib/session'
 import './styles.css'
 
+const language = initialLanguage()
+const dict = await loadDictionary(language)
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <I18nProvider>
+    <I18nProvider initial={{ language, dict }}>
       <SessionProvider>
         <App />
       </SessionProvider>

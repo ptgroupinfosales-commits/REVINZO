@@ -228,12 +228,12 @@ campaigns.post('/:id/cancel', allow('campaigns.write'), async (c) => {
   return c.json({ ok: true })
 })
 
-/** Runs this business's queue now instead of waiting for the five-minute schedule. Sends nothing unapproved. */
+/** Runs this business's queue now instead of waiting for the next minute. Sends nothing unapproved. */
 campaigns.post('/process', allow('campaigns.write'), async (c) => {
   const t = c.get('tenant')
   const now = new Date()
   if (c.get('modules').care && !t.sendingPaused) await planCare(c.env, t, now, true)
-  return c.json(await processTenant(c.env, t, c.get('modules'), new MockMessageProvider(c.env.DB), now))
+  return c.json(await processTenant(c.env, t, c.get('modules'), new MockMessageProvider(c.env.DB), now, 100))
 })
 
 // --- Outbox and templates ---

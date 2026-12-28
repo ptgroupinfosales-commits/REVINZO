@@ -1,6 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { LANGUAGES, LOCALES, type Language } from '../../shared/constants'
-import { dictionaries, type MessageKey } from '../../shared/i18n'
+import type { Dictionary, MessageKey } from '../../shared/i18n'
+import { loadDictionary } from '../../shared/i18n/load'
 
 type Params = Record<string, string | number>
 interface I18n {
@@ -17,24 +18,30 @@ const Context = createContext<I18n | null>(null)
 const STORAGE_KEY = 'revinzo.language'
 const isLanguage = (v: unknown): v is Language => (LANGUAGES as readonly unknown[]).includes(v)
 
-function initialLanguage(): Language {
+export function initialLanguage(): Language {
   const stored = localStorage.getItem(STORAGE_KEY)
   if (isLanguage(stored)) return stored
   return navigator.languages.map((l) => l.slice(0, 2)).find(isLanguage) ?? 'en'
 }
 
-export function I18nProvider({ children }: { children: ReactNode }) {
-  const [language, setState] = useState<Language>(initialLanguage)
+/** `initial` is loaded before the first render, so no page ever appears without its texts. */
+export function I18nProvider({ initial, children }: { initial: { language: Language; dict: Dictionary }; children: ReactNode }) {
+  const [{ language, dict }, setState] = useState(initial)
+  const wanted = useRef(initial.language)
   const setLanguage = useCallback((l: Language) => {
     localStorage.setItem(STORAGE_KEY, l)
-    setState(l)
+    wanted.current = l
+    loadDictionary(l).then(
+      // Only the last choice counts when someone switches quickly.
+      (next) => wanted.current === l && setState({ language: l, dict: next }),
+      () => undefined, // No connection: keep the current language.
+    )
   }, [])
   useEffect(() => {
     document.documentElement.lang = language
   }, [language])
 
   const value = useMemo<I18n>(() => {
-    const dict = dictionaries[language]
     const lookup = dict as Partial<Record<string, string>>
     const fill = (text: string, params?: Params) => (params ? text.replace(/\{(\w+)\}/g, (m, k: string) => String(params[k] ?? m)) : text)
     return {
@@ -49,7 +56,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       date: (iso, timeZone) => new Intl.DateTimeFormat(LOCALES[language], { dateStyle: 'medium', timeZone }).format(new Date(iso)),
       dateTime: (iso, timeZone) => new Intl.DateTimeFormat(LOCALES[language], { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(new Date(iso)),
     }
-  }, [language, setLanguage])
+  }, [language, dict, setLanguage])
   return <Context value={value}>{children}</Context>
 }
 

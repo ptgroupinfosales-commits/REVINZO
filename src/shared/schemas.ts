@@ -19,6 +19,8 @@ const name = z.string().trim().min(1).max(100)
 const iso = z.iso.datetime({ offset: true }).transform((v) => new Date(v).toISOString())
 export const passwordSchema = z.string().min(10).max(200)
 const language = z.enum(LANGUAGES)
+/** From an authenticator app, or a longer recovery code. */
+const code = z.string().trim().min(6).max(40)
 
 export const businessSchema = z.object({
   name,
@@ -35,14 +37,18 @@ export const signupSchema = z.object({
   language,
   business: businessSchema,
 })
-export const loginSchema = z.object({ email: z.string().max(254), password: z.string().max(200) })
+export const loginSchema = z.object({ email: z.string().max(254), password: z.string().max(200), code: code.optional() })
 export const passwordChangeSchema = z.object({ current: z.string().max(200), next: passwordSchema })
 export const acceptInviteSchema = z.object({
   token: z.string().max(100),
   name: name.optional(),
   password: z.string().min(1).max(200),
   language: language.default('en'),
+  code: code.optional(),
 })
+export const totpEnableSchema = z.object({ code })
+export const reauthSchema = z.object({ password: z.string().max(200), code: code.optional() })
+export const mergeSchema = z.object({ otherId: id })
 export const inviteSchema = z.object({ email: z.string().max(254), role: z.enum(ROLES) })
 
 export const serviceSchema = z.object({

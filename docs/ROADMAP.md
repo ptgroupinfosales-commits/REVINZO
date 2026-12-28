@@ -5,7 +5,7 @@
 
 | # | Module | Status | Works now | Missing | Needs first |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Customer CRM | Available | Profiles, visits, tags, segments, import, export | Merging duplicates | – |
+| 1 | Customer CRM | Available | Profiles, visits, tags, segments, merging duplicates, import, export | – | – |
 | 2 | Growth Manager | Available | Recommendations, campaigns, results | Controlled experiments | 1 |
 | 3 | Smart Rebook | Partial | Rebooking reminder | Booking a time from the message | 2, 7 |
 | 4 | Smart Fill | Planned | – | Offers for empty times | 19 live, 2 |
@@ -24,14 +24,14 @@
 | 17 | Consent Center | Available | Consent, evidence, suppression, limits | Double opt-in | 1 |
 | 18 | Analytics | Partial | Overview, campaign result | Reports; incremental visits with a control group | 1 |
 | 19 | Smart Sync | Partial | CSV, demo adapter | Real booking system API | 1 |
-| 20 | Security Control | Partial | Audit log, emergency stop | Two-factor sign-in, session list | – |
+| 20 | Security Control | Partial | Audit log, emergency stop, two-step sign-in, device list, business deletion | Mandatory two-step sign-in, alerts | – |
 | 21 | SaaS Management | Partial | Businesses, modules, suspension | Plans and billing | – |
 | 22 | White Label | Planned | – | Own brand and domain, resellers | 21 |
 
 ## Order
 
 1. **V1.1 — ready for a pilot:** TEST environment, email provider (verification, password reset, first real channel), native
-   review of the translations, merging duplicates.
+   review of the translations.
 2. **V1.2 — live bookings:** official ABOOKBEAUTY API, then Smart Confirm and Smart Fill.
 3. **V2 — growth:** SMS and WhatsApp, inbox, loyalty, referral, reviews.
 4. **V3 — scale:** control groups and incremental visits, AI drafts with approval, billing, white label.

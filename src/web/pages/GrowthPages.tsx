@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { CARE_KINDS } from '../../shared/constants'
-import { segmentRulesSchema } from '../../shared/domain/segments'
+import { noRules } from '../../shared/domain/segment-defaults'
 import { DEFAULT_CARE } from '../../shared/presets'
 import { ChannelSelect, ContentEditor, Explanation, FreshnessNotice, RulesEditor, StatusBadge } from '../components/shared'
 import { Badge, Button, ButtonLink, Card, Confirm, Empty, ErrorNotice, Load, Notice, PageHead, SelectField, Tabs, TextField } from '../components/ui'
@@ -90,7 +90,7 @@ export function GrowthPage() {
 export function SegmentsPage() {
   const { t } = useI18n()
   const data = useApi<{ segments: Segment[] }>('/growth/segments')
-  const [rules, setRules] = useState(() => segmentRulesSchema.parse({}))
+  const [rules, setRules] = useState(noRules)
   const [name, setName] = useState('')
   const { busy, error, run } = useAction()
   return (
@@ -143,7 +143,7 @@ export function SegmentsPage() {
             void run(async () => {
               await api.post('/growth/segments', { name, rules })
               setName('')
-              setRules(segmentRulesSchema.parse({}))
+              setRules(noRules())
               data.reload()
             })
           }}

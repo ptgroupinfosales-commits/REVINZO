@@ -5,6 +5,7 @@ import type { MessageKey } from '../../shared/i18n'
 import type { Permission } from '../../shared/permissions'
 import type { TenantSettings } from '../../shared/settings'
 import { ServiceRow, FreshnessNotice } from '../components/shared'
+import { CloseBusinessCard, SecurityCards } from '../components/security'
 import { SignOut } from '../components/Shell'
 import { Badge, Button, ButtonLink, Card, Check, Confirm, ErrorNotice, Load, Notice, PageHead, SelectField, TextArea, TextField } from '../components/ui'
 import { api } from '../lib/api'
@@ -488,6 +489,7 @@ function PrivacySettings() {
         <p>{t('privacy.requestsBody')}</p>
         <Link to="/customers">{t('customers.find')}</Link>
       </Card>
+      <CloseBusinessCard />
     </div>
   )
 }
@@ -750,6 +752,7 @@ function AccountSettings() {
           </Button>
         </div>
       </form>
+      <SecurityCards />
     </div>
   )
 }

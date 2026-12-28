@@ -40,20 +40,30 @@ Files are in `test/integration` unless they start with `e2e` or `test/unit`.
 | Data export and deletion | `customers` "exports everything about one person", "erases a person everywhere"; `e2e/crm` |
 | Stale sync protection | `messaging` "holds back visit-based messages while data is stale"; `e2e/messaging` |
 
+## Added since V1
+
+| Subject | Where |
+| --- | --- |
+| Job budget, turns between businesses | `jobs` |
+| Changes made while a batch is running | `messaging` "notices a booking, a new address or a deletion" |
+| Two-step sign-in, devices, business deletion, merging, search | `security`; `e2e/crm` |
+| Accessibility rules (axe) | `e2e/accessibility` |
+| Speed with many customers | `node scripts/bench.mjs`, by hand |
+
 ## Last results — 28 December 2026
 
 | Check | Result |
 | --- | --- |
 | Types and lint | No errors, no warnings |
-| Unit and integration | 136 of 136 passed |
-| End to end | 19 of 19 passed |
+| Unit and integration | 156 of 156 passed |
+| End to end | 23 of 23 passed |
 | `npm audit` | 0 known vulnerabilities |
 
-The first run of the browser tests had 4 failures out of 16. One was a real fault: the New campaign page crashed in current
+The first V1 run of the browser tests had 4 failures out of 16. One was a real fault: the New campaign page crashed in current
 Chromium, because of how the tabs scrolled into view. It was fixed. Two led to dates being written day first in English as
 well. One was a mistake in the test. No test was removed or weakened to pass.
 
 ## Not covered
 
-Safari and Firefox · screen readers and other assistive technology · load and large data sets · a hosted Cloudflare
+Safari and Firefox · screen readers and other assistive technology · many users at the same time · a hosted Cloudflare
 environment · real message providers · the schedule firing by itself (the job it runs is tested).

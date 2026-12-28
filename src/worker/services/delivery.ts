@@ -1,15 +1,15 @@
 import type { CareKind, Channel, Language, Purpose } from '../../shared/constants'
 import { DAY_MS, HOUR_MS, LOCALES } from '../../shared/constants'
 import type { ModuleKey } from '../../shared/modules'
-import { isActionable, quietUntil, RETRY_LIMIT, retryDelayMs, type Freshness } from '../../shared/domain/schedule'
-import { needsFreshData, segmentRulesSchema, type CustomerSnapshot } from '../../shared/domain/segments'
+import { isActionable, quietUntil, RETRY_LIMIT, retryDelayMs } from '../../shared/domain/schedule'
+import { needsFreshData, segmentRulesSchema } from '../../shared/domain/segments'
 import { contentSchema, pickLanguage, render, usesVariable, type MessageContent, type TemplateVariable } from '../../shared/domain/templates'
 import { UNSUBSCRIBE_LINE } from '../../shared/presets'
 import type { Env, Tenant } from '../env'
 import { randomToken, signToken } from '../lib/crypto'
 import { log } from '../lib/log'
 import type { MessageProvider } from '../providers/message-provider'
-import { addressFor, addressHash, contactBlock, loadConsentState } from './consent'
+import { addressFor, addressHash, contactBlock, loadConsentState, type ConsentState } from './consent'
 import { loadFreshness, loadSnapshots } from './snapshots'
 
 const LEASE_MS = 2 * 60_000
@@ -31,6 +31,8 @@ interface MessageRow {
 }
 
 export interface RunSummary {
+  /** Messages looked at. Equal to the limit means that more may be waiting. */
+  claimed: number
   sent: number
   skipped: number
   deferred: number
@@ -84,33 +86,66 @@ export async function renderMessage(
 }
 
 type Decision =
-  | { action: 'send'; to: string; message: RenderedMessage }
+  | { action: 'send'; to: string; message: RenderedMessage; unlessBooked: boolean }
   | { action: 'skip'; reason: string }
   | { action: 'cancel'; reason: string }
   | { action: 'defer'; reason: string; until: Date }
 
-/** Runs seconds before sending, on current data. Everything approved earlier is checked again here. */
-async function finalCheck(env: Env, tenant: Tenant, m: MessageRow, freshness: Freshness, now: Date): Promise<Decision> {
+type CampaignSource = { id: string; status: string; rules: string; content: string; submitted_at: string }
+type RuleSource = { id: string; enabled: number; content: string }
+type AppointmentSource = { id: string; status: string; start_at: string; customer_id: string | null; service_name: string | null }
+
+/** Everything needed to decide about one batch, read at once: per message this would be ten queries. */
+async function loadBatch(env: Env, tenant: Tenant, batch: MessageRow[], now: Date) {
+  const list = (key: 'customer_id' | 'campaign_id' | 'care_rule_id' | 'appointment_id') => JSON.stringify([...new Set(batch.map((m) => m[key]).filter((v) => v !== null))])
+  const customerIds = [...new Set(batch.map((m) => m.customer_id))]
+  const [campaigns, rules, appointments, services, qr, frequency] = (await env.DB.batch([
+    env.DB.prepare('SELECT id, status, rules, content, submitted_at FROM campaigns WHERE tenant_id = ? AND id IN (SELECT value FROM json_each(?))').bind(tenant.id, list('campaign_id')),
+    env.DB.prepare('SELECT id, enabled, content FROM care_rules WHERE tenant_id = ? AND id IN (SELECT value FROM json_each(?))').bind(tenant.id, list('care_rule_id')),
+    env.DB.prepare(
+      `SELECT a.id, a.status, a.start_at, a.customer_id, s.name AS service_name FROM appointments a
+       LEFT JOIN services s ON s.tenant_id = a.tenant_id AND s.id = a.service_id WHERE a.tenant_id = ? AND a.id IN (SELECT value FROM json_each(?))`,
+    ).bind(tenant.id, list('appointment_id')),
+    env.DB.prepare('SELECT id, name FROM services WHERE tenant_id = ?').bind(tenant.id),
+    env.DB.prepare('SELECT code FROM qr_pages WHERE tenant_id = ?').bind(tenant.id),
+    env.DB.prepare(
+      `SELECT customer_id, COUNT(*) AS n FROM messages WHERE tenant_id = ? AND customer_id IN (SELECT value FROM json_each(?)) AND purpose = 'marketing'
+         AND status IN ('sent','dispatching') AND dispatched_at > ? GROUP BY customer_id`,
+    ).bind(tenant.id, list('customer_id'), new Date(now.getTime() - tenant.settings.messaging.marketingPeriodDays * DAY_MS).toISOString()),
+  ])) as [
+    D1Result<CampaignSource>,
+    D1Result<RuleSource>,
+    D1Result<AppointmentSource>,
+    D1Result<{ id: string; name: string }>,
+    D1Result<{ code: string }>,
+    D1Result<{ customer_id: string; n: number }>,
+  ]
+  const byId = <T extends { id: string }>(rows: T[]) => new Map(rows.map((r) => [r.id, r]))
+  const consent = new Map<Channel, ConsentState>()
+  for (const channel of new Set(batch.map((m) => m.channel))) consent.set(channel, await loadConsentState(env, tenant.id, channel, customerIds))
+  return {
+    campaigns: byId(campaigns.results),
+    rules: byId(rules.results),
+    appointments: byId(appointments.results),
+    services: byId(services.results),
+    qrCode: qr.results[0]?.code ?? null,
+    customers: byId(await loadSnapshots(env, tenant, now, customerIds)),
+    consent,
+    freshness: await loadFreshness(env, tenant, now),
+    /** Marketing messages in the current period; also raised for each one sent in this batch. */
+    marketing: new Map(frequency.results.map((r) => [r.customer_id, r.n])),
+  }
+}
+type Batch = Awaited<ReturnType<typeof loadBatch>>
+
+/** Runs seconds before sending and gives the reason for not sending. `passGate` repeats what may change in between. */
+async function finalCheck(env: Env, tenant: Tenant, m: MessageRow, data: Batch, now: Date): Promise<Decision> {
   const skip = (reason: string): Decision => ({ action: 'skip', reason })
   if (m.expires_at && m.expires_at <= now.toISOString()) return skip('expired')
 
-  const [campaign, rule, appointment, qr] = (await env.DB.batch([
-    env.DB.prepare('SELECT status, rules, content, submitted_at FROM campaigns WHERE tenant_id = ? AND id = ?').bind(tenant.id, m.campaign_id),
-    env.DB.prepare('SELECT enabled, content FROM care_rules WHERE tenant_id = ? AND id = ?').bind(tenant.id, m.care_rule_id),
-    env.DB.prepare(
-      `SELECT a.status, a.start_at, a.customer_id, s.name AS service_name FROM appointments a
-       LEFT JOIN services s ON s.tenant_id = a.tenant_id AND s.id = a.service_id WHERE a.tenant_id = ? AND a.id = ?`,
-    ).bind(tenant.id, m.appointment_id),
-    env.DB.prepare('SELECT code FROM qr_pages WHERE tenant_id = ?').bind(tenant.id),
-  ])) as [
-    D1Result<{ status: string; rules: string; content: string; submitted_at: string }>,
-    D1Result<{ enabled: number; content: string }>,
-    D1Result<{ status: string; start_at: string; customer_id: string | null; service_name: string | null }>,
-    D1Result<{ code: string }>,
-  ]
-  const c = campaign.results[0]
-  const r = rule.results[0]
-  const a = appointment.results[0]
+  const c = data.campaigns.get(m.campaign_id ?? '')
+  const r = data.rules.get(m.care_rule_id ?? '')
+  const a = data.appointments.get(m.appointment_id ?? '')
 
   if (m.campaign_id && c?.status !== 'sending') return { action: 'cancel', reason: 'campaign_cancelled' }
   if (m.care_rule_id && r?.enabled !== 1) return { action: 'cancel', reason: 'rule_disabled' }
@@ -123,16 +158,15 @@ async function finalCheck(env: Env, tenant: Tenant, m: MessageRow, freshness: Fr
     if (m.kind === 'pre_service' && a.start_at <= now.toISOString()) return skip('expired')
   }
 
-  const customer: CustomerSnapshot | undefined = (await loadSnapshots(env, tenant, now, [m.customer_id]))[0]
+  const customer = data.customers.get(m.customer_id)
   if (!customer) return skip('customer_not_found')
 
-  const state = await loadConsentState(env, tenant.id, m.channel, [m.customer_id])
-  const block = await contactBlock(env, tenant.id, customer, m.channel, m.purpose, state, tenant.settings.messaging.transactionalRequiresConsent)
+  const block = await contactBlock(env, tenant.id, customer, m.channel, m.purpose, data.consent.get(m.channel)!, tenant.settings.messaging.transactionalRequiresConsent)
   if (block) return skip(block)
 
   const rules = c ? segmentRulesSchema.parse(JSON.parse(c.rules)) : null
   const dependsOnVisits = rules ? needsFreshData(rules) : m.kind === 'pre_service' || m.kind === 'rebook_reminder'
-  if (dependsOnVisits && !isActionable(freshness)) {
+  if (dependsOnVisits && !isActionable(data.freshness)) {
     return { action: 'defer', reason: 'data_stale', until: new Date(now.getTime() + 6 * HOUR_MS) }
   }
   const { status, lastVisitAt } = customer.retention
@@ -146,28 +180,23 @@ async function finalCheck(env: Env, tenant: Tenant, m: MessageRow, freshness: Fr
 
   const until = quietUntil(now, tenant.timezone, tenant.settings.messaging)
   if (until) return { action: 'defer', reason: 'quiet_hours', until }
+  if (m.purpose === 'marketing' && (data.marketing.get(m.customer_id) ?? 0) >= tenant.settings.messaging.marketingMax) return skip('frequency_limit')
 
-  let serviceName = a?.service_name ?? undefined
-  if (m.kind === 'rebook_reminder' && customer.retention.interval?.serviceId) {
-    serviceName =
-      (await env.DB.prepare('SELECT name FROM services WHERE tenant_id = ? AND id = ?')
-        .bind(tenant.id, customer.retention.interval.serviceId)
-        .first<string>('name')) ?? undefined
-  }
+  const serviceName = m.kind === 'rebook_reminder' ? data.services.get(customer.retention.interval?.serviceId ?? '')?.name : (a?.service_name ?? undefined)
   const message = await renderMessage(env, tenant, contentSchema.parse(JSON.parse(source)), customer, m.channel, m.purpose, {
-    qrCode: qr.results[0]?.code ?? null,
+    qrCode: data.qrCode,
     serviceName,
     startAt: a?.start_at,
     appointmentId: m.appointment_id ?? undefined,
   })
-  return { action: 'send', to: addressFor(m.channel, customer)!, message }
+  return { action: 'send', to: addressFor(m.channel, customer)!, message, unlessBooked: rules?.excludeBooked === true || m.kind === 'rebook_reminder' }
 }
 
 /**
- * Last gate, atomic in SQL: emergency stop, cancellation, consent, suppression and frequency are evaluated in the
- * same statement that marks the message as dispatching. A stop pressed during `finalCheck` still wins.
+ * Last gate, atomic in SQL: emergency stop, cancellation, address, booking, consent, suppression and frequency are
+ * evaluated in the same statement that marks the message as dispatching. A change made after `finalCheck` still wins.
  */
-async function passGate(env: Env, tenant: Tenant, m: MessageRow, lease: string, to: string, message: RenderedMessage, provider: MessageProvider, now: Date): Promise<boolean> {
+async function passGate(env: Env, tenant: Tenant, m: MessageRow, lease: string, { to, message, unlessBooked }: Extract<Decision, { action: 'send' }>, provider: MessageProvider, now: Date): Promise<boolean> {
   const { marketingMax, marketingPeriodDays } = tenant.settings.messaging
   const result = await env.DB.prepare(
     `UPDATE messages SET status = 'dispatching', attempts = attempts + 1, dispatched_at = ?1, updated_at = ?1,
@@ -177,6 +206,12 @@ async function passGate(env: Env, tenant: Tenant, m: MessageRow, lease: string, 
        AND EXISTS (SELECT 1 FROM tenants t WHERE t.id = ?7 AND t.sending_paused = 0 AND t.status = 'active')
        AND (campaign_id IS NULL OR EXISTS (SELECT 1 FROM campaigns c WHERE c.id = campaign_id AND c.tenant_id = ?7 AND c.status = 'sending'))
        AND (care_rule_id IS NULL OR EXISTS (SELECT 1 FROM care_rules r WHERE r.id = care_rule_id AND r.tenant_id = ?7 AND r.enabled = 1))
+       AND EXISTS (SELECT 1 FROM customers u WHERE u.tenant_id = ?7 AND u.id = messages.customer_id
+             AND CASE messages.channel WHEN 'email' THEN u.email ELSE u.phone END = ?12)
+       AND (appointment_id IS NULL OR EXISTS (SELECT 1 FROM appointments a WHERE a.tenant_id = ?7 AND a.id = appointment_id
+             AND a.customer_id = messages.customer_id AND a.status = CASE messages.kind WHEN 'pre_service' THEN 'booked' ELSE 'completed' END))
+       AND (?13 = 0 OR NOT EXISTS (SELECT 1 FROM appointments a WHERE a.tenant_id = ?7 AND a.customer_id = messages.customer_id
+             AND a.status = 'booked' AND a.start_at > ?1))
        AND NOT EXISTS (SELECT 1 FROM consents k WHERE k.tenant_id = ?7 AND k.customer_id = messages.customer_id
              AND k.channel = messages.channel AND k.purpose = messages.purpose AND k.status = 'withdrawn')
        AND NOT EXISTS (SELECT 1 FROM suppressions s WHERE s.tenant_id = ?7 AND s.channel = messages.channel AND s.address_hash = ?9
@@ -199,21 +234,11 @@ async function passGate(env: Env, tenant: Tenant, m: MessageRow, lease: string, 
       await addressHash(env, tenant.id, to),
       new Date(now.getTime() - marketingPeriodDays * DAY_MS).toISOString(),
       marketingMax,
+      to,
+      unlessBooked ? 1 : 0,
     )
     .run()
   return result.meta.changes === 1
-}
-
-async function overFrequencyLimit(env: Env, tenant: Tenant, m: MessageRow, now: Date): Promise<boolean> {
-  if (m.purpose !== 'marketing') return false
-  const { marketingMax, marketingPeriodDays } = tenant.settings.messaging
-  const count = await env.DB.prepare(
-    `SELECT COUNT(*) AS n FROM messages WHERE tenant_id = ? AND customer_id = ? AND id <> ? AND purpose = 'marketing'
-       AND status IN ('sent','dispatching') AND dispatched_at > ?`,
-  )
-    .bind(tenant.id, m.customer_id, m.id, new Date(now.getTime() - marketingPeriodDays * DAY_MS).toISOString())
-    .first<number>('n')
-  return (count ?? 0) >= marketingMax
 }
 
 export async function isSendingPaused(env: Env, tenantId: string): Promise<boolean> {
@@ -253,7 +278,7 @@ export async function processTenant(
   now: Date,
   limit = 50,
 ): Promise<RunSummary> {
-  const summary: RunSummary = { sent: 0, skipped: 0, deferred: 0, failed: 0, retrying: 0, paused: false }
+  const summary: RunSummary = { claimed: 0, sent: 0, skipped: 0, deferred: 0, failed: 0, retrying: 0, paused: false }
   if (await isSendingPaused(env, tenant.id)) return { ...summary, paused: true }
   if (modules.growth) await enqueueDueCampaigns(env, tenant.id, now)
 
@@ -288,10 +313,11 @@ export async function processTenant(
       .bind(status, reason, nextAttempt?.toISOString() ?? null, providerId ?? null, new Date().toISOString(), id, tenant.id, lease)
       .run()
 
-  const freshness = claimed.length ? await loadFreshness(env, tenant, now) : null
+  summary.claimed = claimed.length
+  const data = claimed.length ? await loadBatch(env, tenant, claimed, now) : null
   for (const m of claimed) {
     try {
-      const decision = await finalCheck(env, tenant, m, freshness!, now)
+      const decision = await finalCheck(env, tenant, m, data!, now)
       if (decision.action === 'skip') {
         await settle(m.id, 'skipped', decision.reason)
         summary.skipped++
@@ -306,18 +332,14 @@ export async function processTenant(
         summary.deferred++
         continue
       }
-      if (await overFrequencyLimit(env, tenant, m, now)) {
-        await settle(m.id, 'skipped', 'frequency_limit')
-        summary.skipped++
-        continue
-      }
-      if (!(await passGate(env, tenant, m, lease, decision.to, decision.message, provider, now))) {
+      if (!(await passGate(env, tenant, m, lease, decision, provider, now))) {
         // Something changed in the last moment. Put it back; the next run gives the precise reason.
         await settle(m.id, 'queued', 'rechecking')
         if (await isSendingPaused(env, tenant.id)) summary.paused = true
         summary.deferred++
         continue
       }
+      if (m.purpose === 'marketing') data!.marketing.set(m.customer_id, (data!.marketing.get(m.customer_id) ?? 0) + 1)
       const attempt = m.attempts + 1
       const result = await provider.send({
         idempotencyKey: m.idempotency_key,

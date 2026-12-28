@@ -4,7 +4,7 @@
 Browser ── one origin ──► Cloudflare Worker
                             ├─ static files (dist/, React app)
                             ├─ /api/*  Hono routes → services → D1
-                            └─ every 5 minutes: care planning, outbox, clean-up
+                            └─ every minute: care planning, outbox, clean-up
                                                      │
                                                      ▼
                                        MessageProvider (V1: mock only)
@@ -29,6 +29,8 @@ Browser ── one origin ──► Cloudflare Worker
 | Own sessions in D1, only token hashes stored | No paid identity service; sessions can be revoked |
 | Retention computed when read | Always explainable and current. See the size limit in KNOWN_ISSUES |
 | Outbox table instead of a queue service | No paid product; atomic with the data; easy to inspect |
+| The job picks businesses with work, longest waiting first, within a query budget | One run has a database query limit; no business can block the others |
+| Merging copies consent evidence and keeps an opt-out from either profile | Evidence is append-only; merging must never widen consent |
 | Unique idempotency key per message | Repeating a job cannot create a second message |
 | Final gate in a single SQL statement | The emergency stop and a withdrawn consent win, even during a run |
 | Campaign content and recipients frozen on submission | The owner approves exactly what goes out |

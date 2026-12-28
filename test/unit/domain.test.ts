@@ -1,3 +1,5 @@
+import { segmentRulesSchema } from '../../src/shared/domain/segments'
+import { noRules } from '../../src/shared/domain/segment-defaults'
 import { describe, expect, it } from 'vitest'
 import { parseCsv, toCsv } from '../../src/shared/domain/csv'
 import { parseDateTime } from '../../src/shared/domain/datetime'
@@ -129,4 +131,8 @@ describe('safety helpers', () => {
     expect(redact({ password: 'x', email: 'a@b.co', nested: { token: 't', count: 3 } })).toEqual({ password: '[redacted]', email: '[redacted]', nested: { token: '[redacted]', count: 3 } })
     expect(redactText('mail jane@example.com or +31 6 12345678 key aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')).toBe('mail [email] or [number] key [token]')
   })
+})
+
+it('gives the browser the same empty segment rules as the schema', () => {
+  expect(noRules()).toEqual(segmentRulesSchema.parse({}))
 })

@@ -221,3 +221,6 @@ th.num, td.num { text-align: right; }
   .auth-form { padding-top: 48px; }
 }
 @media (max-width: 380px) { .side nav a { font-size: 0.625rem; } }
+
+.codes { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 6px; }
+.codes code { font-size: 1rem; overflow-wrap: anywhere; }

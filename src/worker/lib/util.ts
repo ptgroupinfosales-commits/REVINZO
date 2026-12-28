@@ -26,9 +26,6 @@ export async function readBody<S extends z.ZodType>(c: Context<AppContext>, sche
   return parsed.data
 }
 
-/** Escapes LIKE wildcards; use with ESCAPE '\'. */
-export const likePattern = (q: string): string => `%${q.replace(/[\\%_]/g, (m) => '\\' + m)}%`
-
 export const chunk = <T>(items: T[], size: number): T[][] => {
   const out: T[][] = []
   for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size))

@@ -34,7 +34,7 @@ Open <http://localhost:5173>. The demo password for every account is `demo-passw
 | `nails@example.com` | Owner of Nails Demo (Vietnamese data) |
 | `admin@example.com` | Platform administrator |
 
-Locally the five-minute schedule does not run by itself: use **Campaigns → Process queue now**.
+Locally the schedule does not run by itself: use **Campaigns → Process queue now**.
 `npm run db:reset` empties the local database.
 
 ## Check it

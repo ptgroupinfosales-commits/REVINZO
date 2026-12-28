@@ -1,17 +1,19 @@
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import { normalizeEmail } from '../../shared/domain/phone'
 import { ROLE_PERMISSIONS } from '../../shared/permissions'
 import { DEFAULT_CAMPAIGN_TEMPLATES, DEFAULT_CARE, SERVICE_PRESETS } from '../../shared/presets'
-import { acceptInviteSchema, loginSchema, passwordChangeSchema, passwordSchema, signupSchema } from '../../shared/schemas'
+import { acceptInviteSchema, loginSchema, passwordChangeSchema, passwordSchema, reauthSchema, signupSchema, totpEnableSchema } from '../../shared/schemas'
 import { CARE_KINDS, type Role } from '../../shared/constants'
 import { settingsSchema } from '../../shared/settings'
 import type { AppContext } from '../env'
 import { auditStatement } from '../lib/audit'
-import { endSession, loadModules, loadTenant, requireUser, startSession } from '../lib/auth'
+import { DAY, endSession, IDLE_DAYS, loadModules, loadTenant, requireUser, startSession } from '../lib/auth'
 import { hashPassword, newId, randomToken, sha256, verifyPassword } from '../lib/crypto'
 import { ApiError } from '../lib/errors'
+import { newRecoveryCodes, newTotpSecret, openSecret, matchTotp, recoveryHash, sealSecret } from '../lib/totp'
 import { limitByIp, rateLimit } from '../lib/rate-limit'
 import { readBody } from '../lib/util'
+import { ACCOUNT_COLUMNS, proveIdentity, reauthenticate, type AccountRow } from '../services/account'
 import { loadFreshness } from '../services/snapshots'
 import { isSendingPaused } from '../services/delivery'
 
@@ -64,8 +66,8 @@ auth.post('/login', async (c) => {
   const email = normalizeEmail(body.email) ?? body.email.toLowerCase()
   // Counts per account as well, so many addresses cannot share one guessing campaign.
   await rateLimit(c, 'login-account', email, 10, 900)
-  const user = await c.env.DB.prepare('SELECT id, password_hash FROM users WHERE email = ?').bind(email).first<{ id: string; password_hash: string }>()
-  if (!(await verifyPassword(body.password, user?.password_hash ?? null)) || !user) throw new ApiError(401, 'invalid_credentials')
+  const account = await c.env.DB.prepare(`SELECT ${ACCOUNT_COLUMNS} FROM users WHERE email = ?`).bind(email).first<AccountRow>()
+  const user = await proveIdentity(c.env, account, body.password, body.code)
   const membership = await c.env.DB.prepare(
     `SELECT m.tenant_id FROM memberships m JOIN tenants t ON t.id = m.tenant_id WHERE m.user_id = ? ORDER BY t.status = 'active' DESC, m.created_at LIMIT 1`,
   )
@@ -134,7 +136,7 @@ auth.post('/switch', requireUser, async (c) => {
 auth.post('/password', requireUser, async (c) => {
   const body = await readBody(c, passwordChangeSchema)
   const user = c.get('user')
-  await rateLimit(c, 'password', user.id, 5, 900)
+  await rateLimit(c, 'password', user.id, 10, 900)
   const row = await c.env.DB.prepare('SELECT password_hash FROM users WHERE id = ?').bind(user.id).first<{ password_hash: string }>()
   if (!(await verifyPassword(body.current, row?.password_hash ?? null))) throw new ApiError(403, 'invalid_credentials')
   await c.env.DB.batch([
@@ -148,6 +150,78 @@ auth.post('/password', requireUser, async (c) => {
 auth.post('/language', requireUser, async (c) => {
   const { language } = await readBody(c, signupSchema.pick({ language: true }))
   await c.env.DB.prepare('UPDATE users SET language = ? WHERE id = ?').bind(language, c.get('user').id).run()
+  return c.json({ ok: true })
+})
+
+// --- Devices and two-step sign-in ---
+
+const getAccount = async (env: AppContext['Bindings'], userId: string) => (await env.DB.prepare(`SELECT ${ACCOUNT_COLUMNS} FROM users WHERE id = ?`).bind(userId).first<AccountRow>())!
+
+auth.get('/security', requireUser, async (c) => {
+  const userId = c.get('user').id
+  const now = Date.now()
+  const { results: sessions } = await c.env.DB.prepare(
+    'SELECT token_hash = ?1 AS current, created_at AS createdAt, last_seen_at AS lastSeenAt FROM sessions WHERE user_id = ?2 AND expires_at > ?3 AND last_seen_at > ?4 ORDER BY current DESC, last_seen_at DESC LIMIT 50',
+  )
+    .bind(c.get('tokenHash'), userId, new Date(now).toISOString(), new Date(now - IDLE_DAYS * DAY).toISOString())
+    .all<{ current: number; createdAt: string; lastSeenAt: string }>()
+  const recoveryCodes = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM recovery_codes WHERE user_id = ?').bind(userId).first<number>('n')
+  return c.json({ sessions: sessions.map((s) => ({ ...s, current: s.current === 1 })), twoStep: (await getAccount(c.env, userId)).totp_enabled_at !== null, recoveryCodes })
+})
+
+const endOtherSessions = (c: Context<AppContext>) => c.env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?').bind(c.get('user').id, c.get('tokenHash'))
+
+auth.post('/sessions/end-others', requireUser, async (c) => {
+  await endOtherSessions(c).run()
+  return c.json({ ok: true })
+})
+
+/** Asks for the password again: a computer left unlocked must not be enough to change how someone signs in. */
+auth.post('/two-step/setup', requireUser, async (c) => {
+  const body = await readBody(c, reauthSchema)
+  const user = c.get('user')
+  await rateLimit(c, 'password', user.id, 10, 900)
+  const account = await getAccount(c.env, user.id)
+  if (account.totp_enabled_at) throw new ApiError(409, 'two_step_already_on')
+  if (!(await verifyPassword(body.password, account.password_hash))) throw new ApiError(403, 'invalid_credentials')
+  const secret = newTotpSecret()
+  await c.env.DB.prepare('UPDATE users SET totp_secret = ? WHERE id = ? AND totp_enabled_at IS NULL').bind(await sealSecret(c.env.APP_SECRET, user.id, secret), user.id).run()
+  const label = encodeURIComponent(`REVINZO:${user.email}`)
+  return c.json({ secret, uri: `otpauth://totp/${label}?secret=${secret}&issuer=REVINZO` })
+})
+
+/** Switched on only after a correct code, so nobody locks themselves out with a failed scan. */
+auth.post('/two-step/enable', requireUser, async (c) => {
+  const { code } = await readBody(c, totpEnableSchema)
+  const user = c.get('user')
+  await rateLimit(c, 'two-step', user.id, 10, 900)
+  const account = await getAccount(c.env, user.id)
+  if (account.totp_enabled_at) throw new ApiError(409, 'two_step_already_on')
+  const step = account.totp_secret && (await matchTotp(await openSecret(c.env.APP_SECRET, user.id, account.totp_secret), code.replace(/\s/g, ''), 0, Date.now()))
+  if (!step) throw new ApiError(422, 'validation_failed', [{ path: 'code', code: 'code_invalid' }])
+  const codes = newRecoveryCodes()
+  const at = new Date().toISOString()
+  const [changed] = await c.env.DB.batch([
+    c.env.DB.prepare('UPDATE users SET totp_enabled_at = ?, totp_last_step = ?, updated_at = ? WHERE id = ? AND totp_enabled_at IS NULL AND totp_secret = ?').bind(at, step, at, user.id, account.totp_secret),
+    c.env.DB.prepare('DELETE FROM recovery_codes WHERE user_id = ?').bind(user.id),
+    c.env.DB.prepare('INSERT INTO recovery_codes (user_id, code_hash) SELECT ?, value FROM json_each(?)').bind(user.id, JSON.stringify(await Promise.all(codes.map(recoveryHash)))),
+    endOtherSessions(c),
+    auditStatement(c.env.DB, { tenantId: null, actorId: user.id, action: 'user.two_step_on' }),
+  ])
+  if (changed!.meta.changes === 0) throw new ApiError(409, 'two_step_already_on')
+  return c.json({ recoveryCodes: codes })
+})
+
+auth.post('/two-step/disable', requireUser, async (c) => {
+  const body = await readBody(c, reauthSchema)
+  const user = c.get('user')
+  await rateLimit(c, 'password', user.id, 10, 900)
+  await reauthenticate(c.env, user.id, body)
+  await c.env.DB.batch([
+    c.env.DB.prepare('UPDATE users SET totp_secret = NULL, totp_enabled_at = NULL, totp_last_step = 0 WHERE id = ?').bind(user.id),
+    c.env.DB.prepare('DELETE FROM recovery_codes WHERE user_id = ?').bind(user.id),
+    auditStatement(c.env.DB, { tenantId: null, actorId: user.id, action: 'user.two_step_off' }),
+  ])
   return c.json({ ok: true })
 })
 
@@ -184,11 +258,11 @@ auth.post('/invitations/accept', async (c) => {
   await rateLimit(c, 'login-account', inv.email, 10, 900)
   const at = new Date().toISOString()
   const db = c.env.DB
-  const existing = await db.prepare('SELECT id, password_hash FROM users WHERE email = ?').bind(inv.email).first<{ id: string; password_hash: string }>()
+  const existing = await db.prepare(`SELECT ${ACCOUNT_COLUMNS} FROM users WHERE email = ?`).bind(inv.email).first<AccountRow>()
   const userId = existing?.id ?? newId()
   const statements: D1PreparedStatement[] = []
   if (existing) {
-    if (!(await verifyPassword(body.password, existing.password_hash))) throw new ApiError(401, 'invalid_credentials')
+    await proveIdentity(c.env, existing, body.password, body.code)
   } else {
     if (!body.name || !passwordSchema.safeParse(body.password).success) {
       throw new ApiError(422, 'validation_failed', [{ path: body.name ? 'password' : 'name', code: 'too_small' }])

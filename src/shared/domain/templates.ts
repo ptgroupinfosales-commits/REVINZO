@@ -1,23 +1,8 @@
 import { z } from 'zod'
 import { LANGUAGES, type Language } from '../constants'
+import { PLACEHOLDER, TEMPLATE_VARIABLES, unknownVariables, type TemplateVariable } from './template-variables'
 
-export const TEMPLATE_VARIABLES = [
-  'first_name',
-  'business_name',
-  'service_name',
-  'appointment_time',
-  'booking_link',
-  'feedback_link',
-  'unsubscribe_link',
-] as const
-export type TemplateVariable = (typeof TEMPLATE_VARIABLES)[number]
-
-const PLACEHOLDER = /\{\{\s*([a-z_]+)\s*\}\}/g
-
-export function unknownVariables(text: string): string[] {
-  const known: readonly string[] = TEMPLATE_VARIABLES
-  return [...text.matchAll(PLACEHOLDER)].map((m) => m[1]!).filter((v) => !known.includes(v))
-}
+export { TEMPLATE_VARIABLES, unknownVariables, type TemplateVariable }
 
 const localized = z.object({
   subject: z.string().trim().max(150).default(''),

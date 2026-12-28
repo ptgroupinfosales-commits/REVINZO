@@ -11,12 +11,12 @@ for (const language of ['en', 'vi', 'nl', 'sk']) test(`every main page fits a ph
   const { url } = await api<{ url: string }>(page, 'GET', '/qr')
   const paths = ['/', '/customers', `/customers/${id}`, '/customers/new', '/customers/import', '/growth', '/growth/segments', '/growth/care', '/campaigns', '/campaigns/new', '/campaigns/outbox', '/qr', '/settings', '/settings/business', '/settings/services', '/settings/messaging', '/settings/sync', '/settings/privacy', '/settings/team', '/settings/modules', '/settings/audit', '/settings/account', url]
   await api(page, 'POST', '/auth/language', { language })
-    for (const path of paths) {
-      await page.goto(path)
-      await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-      await expect(page.locator('.loading')).toHaveCount(0)
-      await noSidewaysScroll(page)
-    }
+  for (const path of paths) {
+    await page.goto(path)
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    await expect(page.locator('.loading')).toHaveCount(0)
+    await noSidewaysScroll(page)
+  }
   expect(problems).toEqual([])
 })
 

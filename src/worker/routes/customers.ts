@@ -1,12 +1,14 @@
 import { Hono } from 'hono'
 import { toCsv } from '../../shared/domain/csv'
-import { appointmentSchema, consentChangeSchema, customerSchema, importCommitSchema, importPreviewSchema } from '../../shared/schemas'
+import { searchMatcher } from '../../shared/domain/search'
+import type { CustomerSnapshot } from '../../shared/domain/segments'
+import { appointmentSchema, consentChangeSchema, customerSchema, importCommitSchema, importPreviewSchema, mergeSchema } from '../../shared/schemas'
 import type { AppContext } from '../env'
 import { auditStatement } from '../lib/audit'
 import { allow } from '../lib/auth'
 import { newId } from '../lib/crypto'
 import { ApiError, notFound } from '../lib/errors'
-import { likePattern, readBody } from '../lib/util'
+import { readBody } from '../lib/util'
 import { consentStatements } from '../services/consent'
 import {
   assertInTenant,
@@ -20,6 +22,7 @@ import {
   updateCustomerStatements,
 } from '../services/customers'
 import { commitImport, getImport, previewImport, rollbackImport } from '../services/imports'
+import { mergeCustomers } from '../services/merge'
 import { loadSnapshots } from '../services/snapshots'
 
 export const customers = new Hono<AppContext>()
@@ -29,31 +32,38 @@ customers.get('/', allow('customers.read'), async (c) => {
   const q = (c.req.query('q') ?? '').trim().slice(0, 100)
   const tag = (c.req.query('tag') ?? '').slice(0, 40)
   const page = Math.max(1, Math.min(10_000, Number.parseInt(c.req.query('page') ?? '1', 10) || 1))
-  const digits = q.replace(/[\s().\-/]/g, '').replace(/^(00|0)/, '')
-  // SQLite's LIKE only folds ASCII, so accented capitals need the exact letter. Listed in KNOWN_ISSUES.
-  const where = `c.tenant_id = ?1
-    AND (?2 = '' OR (c.first_name || ' ' || c.last_name) LIKE ?3 ESCAPE '\\' OR c.email LIKE ?3 ESCAPE '\\' OR (?4 <> '' AND c.phone LIKE ?4 ESCAPE '\\'))
-    AND (?5 = '' OR EXISTS (SELECT 1 FROM customer_tags t WHERE t.tenant_id = ?1 AND t.customer_id = c.id AND t.tag = ?5))`
-  const binds = [c.get('tenant').id, q, likePattern(q), /^\+?\d{3,}$/.test(digits) ? likePattern(digits) : '', tag]
   const status = c.req.query('status') ?? ''
   const t = c.get('tenant')
+  const where = `c.tenant_id = ?1 AND (?2 = '' OR EXISTS (SELECT 1 FROM customer_tags t WHERE t.tenant_id = ?1 AND t.customer_id = c.id AND t.tag = ?2))`
+  const order = 'ORDER BY c.first_name COLLATE NOCASE, c.last_name COLLATE NOCASE, c.id'
+  const tagList = c.env.DB.prepare('SELECT tag, COUNT(*) AS count FROM customer_tags WHERE tenant_id = ? GROUP BY tag ORDER BY tag').bind(t.id)
+  const answer = (list: CustomerSnapshot[], total: number, tags: D1Result) => c.json({ customers: list, total, page, pageSize: PAGE_SIZE, tags: tags.results })
+  const slice = <T>(items: T[]) => items.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+
+  // Searching without accents and the computed return status cannot be done in SQL, so they look at every customer.
+  if (q || status) {
+    const [rows, tags] = await c.env.DB.batch([c.env.DB.prepare(`SELECT c.id, c.first_name AS firstName, c.last_name AS lastName, c.email, c.phone FROM customers c WHERE ${where} ${order}`).bind(t.id, tag), tagList])
+    const matches = searchMatcher(q)
+    const ids = (rows!.results as { id: string; firstName: string; lastName: string; email: string | null; phone: string | null }[]).filter(matches).map((r) => r.id)
+    const load = async (wanted: string[]) => {
+      const byId = new Map((await loadSnapshots(c.env, t, new Date(), wanted)).map((s) => [s.id, s]))
+      return wanted.map((id) => byId.get(id)).filter((s) => s !== undefined)
+    }
+    if (!status) return answer(await load(slice(ids)), ids.length, tags!)
+    const list = (await load(ids)).filter((s) => s.retention.status === status)
+    return answer(slice(list), list.length, tags!)
+  }
   const [rows, tags] = await c.env.DB.batch([
-    // The retention status is computed, not stored, so filtering on it needs every matching customer.
-    c.env.DB.prepare(
-      `SELECT c.id, COUNT(*) OVER () AS total FROM customers c WHERE ${where} ORDER BY c.first_name COLLATE NOCASE, c.last_name COLLATE NOCASE, c.id LIMIT ?6 OFFSET ?7`,
-    ).bind(...binds, status ? -1 : PAGE_SIZE, status ? 0 : (page - 1) * PAGE_SIZE),
-    c.env.DB.prepare('SELECT tag, COUNT(*) AS count FROM customer_tags WHERE tenant_id = ? GROUP BY tag ORDER BY tag').bind(t.id),
+    c.env.DB.prepare(`SELECT c.id, COUNT(*) OVER () AS total FROM customers c WHERE ${where} ${order} LIMIT ?3 OFFSET ?4`).bind(t.id, tag, PAGE_SIZE, (page - 1) * PAGE_SIZE),
+    tagList,
   ])
   const found = rows!.results as { id: string; total: number }[]
   const byId = new Map((await loadSnapshots(c.env, t, new Date(), found.map((r) => r.id))).map((s) => [s.id, s]))
-  let list = found.map((r) => byId.get(r.id)).filter((s) => s !== undefined)
-  let total = found[0]?.total ?? 0
-  if (status) {
-    list = list.filter((s) => s.retention.status === status)
-    total = list.length
-    list = list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
-  }
-  return c.json({ customers: list, total, page, pageSize: PAGE_SIZE, tags: tags!.results })
+  return answer(
+    found.map((r) => byId.get(r.id)).filter((s) => s !== undefined),
+    found[0]?.total ?? 0,
+    tags!,
+  )
 })
 
 customers.post('/', allow('customers.write'), async (c) => {
@@ -85,7 +95,15 @@ customers.get('/duplicates', allow('customers.read'), async (c) => {
   )
     .bind(c.get('tenant').id)
     .all<{ field: string; value: string; members: string }>()
-  return c.json({ groups: results.map((r) => ({ ...r, members: JSON.parse(r.members) as unknown })) })
+  const groups = results.map((r) => ({ ...r, members: JSON.parse(r.members) as { id: string; name: string }[] }))
+  // Only for the profiles shown: counting for everyone makes a large list very slow.
+  const counts = await c.env.DB.prepare(
+    `SELECT customer_id AS id, COUNT(*) AS n FROM appointments WHERE tenant_id = ? AND customer_id IN (SELECT value FROM json_each(?)) AND +status = 'completed' GROUP BY customer_id`,
+  )
+    .bind(c.get('tenant').id, JSON.stringify(groups.flatMap((g) => g.members.map((m) => m.id))))
+    .all<{ id: string; n: number }>()
+  const visits = new Map(counts.results.map((r) => [r.id, r.n]))
+  return c.json({ groups: groups.map((g) => ({ ...g, members: g.members.map((m) => ({ ...m, visits: visits.get(m.id) ?? 0 })) })) })
 })
 
 customers.get('/export.csv', allow('customers.export'), async (c) => {
@@ -191,6 +209,12 @@ customers.put('/:id', allow('customers.write'), async (c) => {
     ...tagStatements(c.env, t.id, before.id, body.tags),
     auditStatement(c.env.DB, { tenantId: t.id, actorId: c.get('user').id, action: 'customer.updated', targetType: 'customer', targetId: before.id }),
   ])
+  return c.json({ ok: true })
+})
+
+customers.post('/:id/merge', allow('customers.merge'), async (c) => {
+  const { otherId } = await readBody(c, mergeSchema)
+  await mergeCustomers(c.env, c.get('tenant'), c.req.param('id'), otherId, c.get('user').id)
   return c.json({ ok: true })
 })
 

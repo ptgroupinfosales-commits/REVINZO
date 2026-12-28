@@ -4,11 +4,22 @@ import { Logo, Shell, SignOut } from './components/Shell'
 import { Button, ButtonLink, Notice } from './components/ui'
 import { useI18n } from './lib/i18n'
 import { useSession } from './lib/session'
-import { InvitePage, LoginPage, SignupPage } from './pages/AuthPages'
-import { CustomerPage, CustomersPage, DuplicatesPage, EditCustomerPage, ImportDetailPage, ImportPage, NewCustomerPage } from './pages/CustomerPages'
-import { OnboardingPage, OverviewPage } from './pages/OverviewPage'
-import { FeedbackPage, PreferencesPage, QrLandingPage } from './pages/PublicPages'
 
+const InvitePage = lazy(() => import('./pages/AuthPages').then((m) => ({ default: m.InvitePage })))
+const LoginPage = lazy(() => import('./pages/AuthPages').then((m) => ({ default: m.LoginPage })))
+const SignupPage = lazy(() => import('./pages/AuthPages').then((m) => ({ default: m.SignupPage })))
+const CustomerPage = lazy(() => import('./pages/CustomerPages').then((m) => ({ default: m.CustomerPage })))
+const CustomersPage = lazy(() => import('./pages/CustomerPages').then((m) => ({ default: m.CustomersPage })))
+const DuplicatesPage = lazy(() => import('./pages/CustomerPages').then((m) => ({ default: m.DuplicatesPage })))
+const EditCustomerPage = lazy(() => import('./pages/CustomerPages').then((m) => ({ default: m.EditCustomerPage })))
+const ImportDetailPage = lazy(() => import('./pages/CustomerPages').then((m) => ({ default: m.ImportDetailPage })))
+const ImportPage = lazy(() => import('./pages/CustomerPages').then((m) => ({ default: m.ImportPage })))
+const NewCustomerPage = lazy(() => import('./pages/CustomerPages').then((m) => ({ default: m.NewCustomerPage })))
+const OnboardingPage = lazy(() => import('./pages/OverviewPage').then((m) => ({ default: m.OnboardingPage })))
+const OverviewPage = lazy(() => import('./pages/OverviewPage').then((m) => ({ default: m.OverviewPage })))
+const FeedbackPage = lazy(() => import('./pages/PublicPages').then((m) => ({ default: m.FeedbackPage })))
+const PreferencesPage = lazy(() => import('./pages/PublicPages').then((m) => ({ default: m.PreferencesPage })))
+const QrLandingPage = lazy(() => import('./pages/PublicPages').then((m) => ({ default: m.QrLandingPage })))
 const CampaignsPage = lazy(() => import('./pages/CampaignPages').then((m) => ({ default: m.CampaignsPage })))
 const NewCampaignPage = lazy(() => import('./pages/CampaignPages').then((m) => ({ default: m.NewCampaignPage })))
 const CampaignPage = lazy(() => import('./pages/CampaignPages').then((m) => ({ default: m.CampaignPage })))
@@ -51,7 +62,7 @@ function Gate({ need }: { need: 'guest' | 'business' | 'platform' }) {
       <Loading />
     )
   }
-  if (need === 'guest') return me ? <Navigate to="/" replace /> : <Outlet />
+  if (need === 'guest') return me ? <Navigate to="/" replace /> : <Pages />
   if (!me) return <Navigate to="/login" replace />
   if (need === 'platform') return me.user.isPlatformAdmin ? <Pages /> : <Navigate to="/" replace />
   if (!me.business || me.business.status === 'suspended') {
@@ -92,10 +103,15 @@ const router = createBrowserRouter([
   {
     errorElement: <Crash />,
     children: [
-      { path: '/q/:code', element: <QrLandingPage /> },
-      { path: '/u/:token', element: <PreferencesPage /> },
-      { path: '/f/:token', element: <FeedbackPage /> },
-      { path: '/invite/:token', element: <InvitePage /> },
+      {
+        element: <Pages />,
+        children: [
+          { path: '/q/:code', element: <QrLandingPage /> },
+          { path: '/u/:token', element: <PreferencesPage /> },
+          { path: '/f/:token', element: <FeedbackPage /> },
+          { path: '/invite/:token', element: <InvitePage /> },
+        ],
+      },
       {
         element: <Gate need="guest" />,
         children: [
