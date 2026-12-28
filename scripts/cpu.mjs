@@ -146,7 +146,7 @@ await call('POST', `/campaigns/${id}/submit`, {})
 await call('POST', `/campaigns/${id}/approve`, {})
 const sent = () => sqlite.prepare(`SELECT COUNT(*) AS n FROM messages WHERE status = 'sent'`).get().n
 env.WORKER_PLAN = 'free'
-await measure('Job, sending (Free limits)', cron, 1)
+await measure('Job, sending (Free limits)', cron, 7)
 const free = sent()
 env.WORKER_PLAN = 'paid'
 await measure('Job, sending (Paid limits)', cron, 1)

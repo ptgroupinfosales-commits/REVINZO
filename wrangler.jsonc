@@ -31,7 +31,10 @@
       "name": "revinzo-test",
       // Free address: https://revinzo-test.<account subdomain>.workers.dev
       "workers_dev": true,
-      "vars": { "APP_ENV": "test", "SIGNUP_ENABLED": "true", "PUBLIC_ORIGIN": "https://REPLACE_WITH_TEST_HOST" },
+      // Set as secrets, never here: APP_SECRET, TEST_ACCESS_CODE and, for Brevo only, BREVO_API_KEY, EMAIL_SENDER_ADDRESS,
+      // EMAIL_SENDER_NAME and EMAIL_ALLOWED_RECIPIENTS.
+      // "mock" contacts nobody. With "brevo", nothing is delivered until EMAIL_LIVE is "true", which needs the owner's approval.
+      "vars": { "APP_ENV": "test", "SIGNUP_ENABLED": "true", "PUBLIC_ORIGIN": "https://REPLACE_WITH_TEST_HOST", "WORKER_PLAN": "free", "EMAIL_PROVIDER": "mock", "EMAIL_LIVE": "false" },
       "d1_databases": [
         {
           "binding": "DB",
@@ -44,7 +47,7 @@
     // PRODUCTION — not created or deployed yet. Requires explicit owner approval.
     "production": {
       "name": "revinzo",
-      "vars": { "APP_ENV": "production", "SIGNUP_ENABLED": "false", "PUBLIC_ORIGIN": "https://REPLACE_WITH_PRODUCTION_HOST" },
+      "vars": { "APP_ENV": "production", "SIGNUP_ENABLED": "false", "PUBLIC_ORIGIN": "https://REPLACE_WITH_PRODUCTION_HOST", "WORKER_PLAN": "free", "EMAIL_PROVIDER": "brevo", "EMAIL_LIVE": "false" },
       "d1_databases": [
         {
           "binding": "DB",

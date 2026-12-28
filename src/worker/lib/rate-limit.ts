@@ -30,7 +30,17 @@ export async function rateLimit(c: Context<AppContext>, bucket: string, subject:
   }
 }
 
-export const clientIp = (c: Context<AppContext>): string => c.req.header('cf-connecting-ip') ?? 'unknown'
+/** One home or server usually has a whole IPv6 /64 network, so its first half counts as one address. */
+export function networkOf(ip: string): string {
+  if (!ip.includes(':') || ip.includes('.')) return ip
+  const [head = '', tail] = ip.toLowerCase().split('::')
+  const start = head ? head.split(':') : []
+  const end = tail ? tail.split(':') : []
+  const groups = tail === undefined ? start : [...start, ...Array<string>(Math.max(0, 8 - start.length - end.length)).fill('0'), ...end]
+  return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '')).join(':')}::/64`
+}
+
+export const clientIp = (c: Context<AppContext>): string => networkOf(c.req.header('cf-connecting-ip') ?? 'unknown')
 
 export const limitByIp = (c: Context<AppContext>, bucket: string, max: number, windowSeconds: number) =>
   rateLimit(c, bucket, clientIp(c), c.env.APP_ENV === 'local' ? max * LOCAL_FACTOR : max, windowSeconds)

@@ -102,13 +102,13 @@ describe('scheduled job', () => {
     const start = Date.now() + 1000
     const queries: number[] = []
     const after: number[] = []
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 8; i++) {
       queries.push(await tick(new Date(start + i * 60_000), 'free'))
       after.push(await deliveries(big))
       if (i === 1) expect(await deliveries(small)).toBe(1)
     }
     expect(Math.max(...queries)).toBeLessThan(150)
-    expect(after[0]).toBeLessThanOrEqual(20)
+    expect(after[0]).toBeLessThanOrEqual(10)
     expect(after.at(-1)).toBe(60)
   })
 

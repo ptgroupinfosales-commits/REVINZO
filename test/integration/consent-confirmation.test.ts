@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
+import { confirmRequest, findRequest } from '../../src/worker/services/consent-requests'
 import { Client, content, createBusiness, createCustomer, expectCode, grant, linkFor, mailTo, messages, rules, run, unique, updateSettings, type Business } from './helpers'
 
 const confirming = async () => {
@@ -73,6 +74,19 @@ describe('confirmed consent', () => {
     await env.DB.prepare('UPDATE consent_requests SET expires_at = ? WHERE customer_id = ?').bind(new Date(Date.now() - 1000).toISOString(), d.id).run()
     expectCode(await confirm(third), 404, 'link_invalid')
     expect(await eligible(b)).toBe(0)
+  })
+
+  it('loses against an opt-out that arrives at the same moment', async () => {
+    const b = await confirming()
+    const { id, email } = await createCustomer(b, { consent: false })
+    await grant(b, id)
+    const request = (await findRequest(env, await link(email)))!
+    await withdraw(b, id)
+    await expect(confirmRequest(env, request, { email, phone: null })).rejects.toThrow()
+    const c = await customer(b, id)
+    expect(c.consents).toMatchObject([{ status: 'withdrawn' }])
+    expect(c.consentEvents).toHaveLength(1)
+    expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM suppressions WHERE tenant_id = ?').bind(b.id).first('n')).toBe(1)
   })
 
   it('limits how often one address can be asked', async () => {

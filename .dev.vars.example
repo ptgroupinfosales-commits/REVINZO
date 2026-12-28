@@ -1,3 +1,4 @@
 # Local development only. `npm run setup` creates .dev.vars with a random secret.
 # Never commit .dev.vars. For TEST/PRODUCTION use `wrangler secret put APP_SECRET --env <env>`.
 APP_SECRET=replace-with-at-least-32-random-characters
+# Email is simulated by default, so nothing else is needed here. Never put a Brevo key in this file.

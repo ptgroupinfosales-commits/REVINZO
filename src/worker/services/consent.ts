@@ -30,6 +30,8 @@ export interface ConsentChange {
   actorId?: string | null
   /** When the customer proved from the address itself that they want this. Only this ends an earlier opt-out. */
   confirmedAt?: string
+  /** Hash of the confirmation link. Nothing happens when the request is gone: an opt-out or a new address removes it. */
+  requestHash?: string
 }
 
 /**
@@ -46,16 +48,19 @@ export async function consentStatements(env: Env, change: ConsentChange): Promis
   const allowed = guarded
     ? `NOT EXISTS (SELECT 1 FROM consents k WHERE k.tenant_id = ?1 AND k.customer_id = ?2 AND k.channel = ?3 AND k.purpose = ?4 AND k.status = 'withdrawn')
        AND NOT EXISTS (SELECT 1 FROM suppressions s WHERE s.tenant_id = ?1 AND s.channel = ?3 AND s.address_hash = ?7)`
-    : '?7 IS NULL OR 1'
+    : change.requestHash
+      ? '(?7 IS NULL OR 1) AND EXISTS (SELECT 1 FROM consent_requests r WHERE r.tenant_id = ?1 AND r.customer_id = ?2 AND r.token_hash = ?8)'
+      : '(?7 IS NULL OR 1)'
+  const request = change.requestHash ?? null
   const statements = [
     env.DB.prepare(
       `INSERT INTO consent_events (id, tenant_id, customer_id, channel, purpose, action, source, evidence, actor_user_id, created_at, confirmed_at)
-       SELECT ?8, ?1, ?2, ?3, ?4, ?5, ?9, ?10, ?11, ?6, ?12 WHERE ${allowed}`,
-    ).bind(tenantId, customerId, channel, purpose, action, at, hash, newId(), change.source, change.evidence, change.actorId ?? null, confirmedAt),
+       SELECT ?9, ?1, ?2, ?3, ?4, ?5, ?10, ?11, ?12, ?6, ?13 WHERE (?8 IS NULL OR 1) AND ${allowed}`,
+    ).bind(tenantId, customerId, channel, purpose, action, at, hash, request, newId(), change.source, change.evidence, change.actorId ?? null, confirmedAt),
     env.DB.prepare(
-      `INSERT INTO consents (tenant_id, customer_id, channel, purpose, status, updated_at) SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE ${allowed}
+      `INSERT INTO consents (tenant_id, customer_id, channel, purpose, status, updated_at) SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE (?8 IS NULL OR 1) AND ${allowed}
        ON CONFLICT (tenant_id, customer_id, channel, purpose) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at`,
-    ).bind(tenantId, customerId, channel, purpose, action, at, hash),
+    ).bind(tenantId, customerId, channel, purpose, action, at, hash, request),
   ]
   if (hash) {
     if (action === 'withdrawn') {
@@ -63,7 +68,8 @@ export async function consentStatements(env: Env, change: ConsentChange): Promis
       if (channel === 'email') statements.push(env.DB.prepare('DELETE FROM consent_requests WHERE tenant_id = ? AND customer_id = ?').bind(tenantId, customerId))
     } else if (confirmedAt) {
       // A block set by the business stays.
-      statements.push(env.DB.prepare(`DELETE FROM suppressions WHERE tenant_id = ? AND channel = ? AND address_hash = ? AND reason <> 'manual'`).bind(tenantId, channel, hash))
+      statements.push(env.DB.prepare(`DELETE FROM suppressions WHERE tenant_id = ?1 AND channel = ?2 AND address_hash = ?3 AND reason <> 'manual'
+          AND (?4 IS NULL OR EXISTS (SELECT 1 FROM consent_requests WHERE tenant_id = ?1 AND token_hash = ?4))`).bind(tenantId, channel, hash, request))
     }
   }
   if (action === 'withdrawn') {

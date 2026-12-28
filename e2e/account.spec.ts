@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { expect, test } from '@playwright/test'
 import { totpCode } from '../src/worker/lib/totp'
 import { api, dueCustomer, mailLink, newBusiness, PASSWORD, signIn, unique } from './helpers'
@@ -100,4 +101,26 @@ test('signing in again after signing up twice shows no difference', async ({ pag
   await page.getByRole('button', { name: 'Create business' }).click()
   await expect(page.getByText('We sent you a link.')).toBeVisible()
   await signIn(page, email)
+})
+
+test('a platform administrator sets up two-step sign-in before anything else', async ({ page }) => {
+  const { email } = await newBusiness(page)
+  // Administrators are appointed in the database, on purpose without a screen for it.
+  execFileSync('npx', ['wrangler', 'd1', 'execute', 'DB', '--local', '--persist-to', '.wrangler/e2e-state', '--command', `UPDATE users SET is_platform_admin = 1 WHERE email = '${email}'`], { stdio: 'ignore' })
+  await page.goto('/platform')
+  await expect(page.getByText('Platform administrators need two-step sign-in.')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Account emails' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Set up' }).click()
+  await page.getByRole('dialog').getByLabel('Password').fill(PASSWORD)
+  await page.getByRole('dialog').getByRole('button', { name: 'Set up' }).click()
+  await expect(page.getByRole('img', { name: 'Scan this code' })).toBeVisible()
+  const secret = (await page.locator('code').first().textContent())!
+  await page.getByRole('textbox', { name: 'Code' }).fill(await totpCode(secret, Math.floor(Date.now() / 30_000)))
+  await page.getByRole('button', { name: 'Turn on' }).click()
+  await page.getByRole('button', { name: 'I saved the codes' }).click()
+  await expect(page.getByRole('heading', { name: 'Account emails' })).toBeVisible()
+  await expect(page.getByText('Simulated. No real email is sent.')).toBeVisible()
+  await page.goto('/settings/account')
+  await expect(page.getByText('Platform administrators cannot turn this off.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Turn off' })).toHaveCount(0)
 })

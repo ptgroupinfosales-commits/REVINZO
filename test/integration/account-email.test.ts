@@ -60,6 +60,8 @@ describe('invited people', () => {
     await c.ok('GET', '/customers')
     expectCode(await c.get('/customers/export.csv'), 403, 'email_not_verified')
     expectCode(await c.post('/business/team/invitations', { email: address(), role: 'owner' }), 403, 'email_not_verified')
+    // A second step on somebody else's address would lock out its owner.
+    expectCode(await c.post('/auth/two-step/setup', { password: PASSWORD }), 403, 'email_not_verified')
     const token = await linkFor(email, 'verify_email', 'verify-email')
     // The link only counts in the session of the same account.
     expectCode(await b.owner.post('/auth/email/confirm', { token }), 404, 'link_invalid')
@@ -145,6 +147,9 @@ describe('a forgotten password', () => {
     await settle()
     // Six per hour, and signing up already used one.
     expect((await mailTo(email)).filter((m) => m.kind === 'reset_password').length).toBeLessThanOrEqual(5)
+    // A warning still arrives, so nobody can hide a change by using up the limit first.
+    await b.owner.ok('POST', '/auth/password', { current: PASSWORD, next: NEW })
+    await waitForMail(email, 'password_changed')
     const one = new Client()
     const statuses: number[] = []
     for (let i = 0; i < 1001; i++) {

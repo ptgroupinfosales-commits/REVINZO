@@ -1,0 +1,67 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import path from 'node:path'
+import { describe, expect, it } from 'vitest'
+// @ts-expect-error a plain script without types
+import { configProblems, foreign } from '../../scripts/check-test-env.mjs'
+
+const read = (dir: string): { file: string; text: string }[] =>
+  readdirSync(dir, { recursive: true, encoding: 'utf8' })
+    .filter((f) => /\.(ts|sql)$/.test(f))
+    .map((f) => ({ file: f.replaceAll('\\', '/'), text: readFileSync(path.join(dir, f), 'utf8') }))
+
+describe('the source code', () => {
+  /** Reviewed one by one: clean-up of everything that is old, and rows found by a secret or by the signed-in person. */
+  const REVIEWED = [
+    /^DELETE FROM (sessions|invitations|checkins) WHERE [^;]*(expires_at|created_at) < \?$/,
+    /^UPDATE import_rows SET data = NULL, before_data = NULL WHERE data IS NOT NULL AND import_id IN \(SELECT id FROM imports WHERE created_at < \?\)$/,
+    /^(DELETE FROM|UPDATE) sessions .*WHERE (token_hash = \?|user_id = \?)/,
+    /^SELECT token_hash = \?1 AS current, .* FROM sessions WHERE user_id = \?2/,
+    /^DELETE FROM consent_requests WHERE token_hash = \?$/,
+    /^UPDATE invitations SET accepted_at = \? WHERE id = \? AND accepted_at IS NULL$/,
+    // The condition is a constant that starts with the tenant.
+    /^SELECT c\.id, .* FROM customers c WHERE \$\{where\}/,
+  ]
+
+  it('names the business in every query on data of a business', () => {
+    const schema = read('migrations').map((f) => f.text).join('\n')
+    const tables = [...schema.matchAll(/CREATE TABLE (\w+) \(([\s\S]*?)\n\)/g)].filter((m) => m[2]!.includes('tenant_id')).map((m) => m[1]!)
+    expect(tables.length).toBeGreaterThan(25)
+    const found: string[] = []
+    for (const { file, text } of read('src/worker')) {
+      for (const m of text.matchAll(/prepare\(\s*(`[^`]*`|'[^']*')/g)) {
+        const sql = m[1]!.slice(1, -1).replace(/\s+/g, ' ').trim()
+        const used = [...sql.matchAll(/(?:FROM|JOIN|INTO|UPDATE) (\w+)/g)].some((t) => tables.includes(t[1]!))
+        if (used && !sql.includes('tenant_id') && !REVIEWED.some((r) => r.test(sql))) found.push(`${file}: ${sql}`)
+      }
+    }
+    expect(found).toEqual([])
+    expect(readFileSync('src/worker/routes/customers.ts', 'utf8')).toMatch(/const where = `c\.tenant_id = \?1 AND/)
+  })
+
+  it('asks for a permission on every route of a business', () => {
+    const open: string[] = []
+    for (const { file, text } of read('src/worker/routes')) {
+      if (['auth.ts', 'public.ts'].includes(file) || /^\w+\.use\(.*(allow\(|requirePlatformAdmin)/m.test(text)) continue
+      for (const m of text.matchAll(/^\w+\.(get|post|put|patch|delete)\('([^']+)',(.*)$/gm)) if (!m[3]!.includes('allow(')) open.push(`${file} ${m[1]} ${m[2]}`)
+    }
+    // Names of services and staff: every member of the business needs them to record a visit.
+    expect(open).toEqual(['business.ts get /catalog'])
+  })
+})
+
+describe('the check before a TEST deployment', () => {
+  const config = (name: string, id: string, vars = {}) => ({ name, d1_databases: [{ database_name: `${name}-db`, database_id: id }], vars: { APP_ENV: 'test', PUBLIC_ORIGIN: `https://${name}.example.com`, ...vars } })
+  const id = '0b5e6e0c-55f3-4c6e-9d0c-1c2d3e4f5a6b'
+  const production = config('revinzo', 'REPLACE')
+  it('accepts a complete configuration and names what is missing', () => {
+    expect(configProblems(config('revinzo-test', id), production)).toEqual([])
+    expect(configProblems(config('revinzo-test', 'REPLACE_WITH_ID'), production)).toHaveLength(1)
+    expect(configProblems(config('revinzo-test', id), config('revinzo', id))).toHaveLength(1)
+    expect(configProblems(config('revinzo-test', id, { BREVO_API_KEY: 'x' }), production).join()).toContain('BREVO_API_KEY')
+    expect(configProblems(config('something-else', id), production).length).toBeGreaterThan(0)
+  })
+  it('notices an account that is shared with another product', () => {
+    expect(foreign(['revinzo-test', 'revinzo-test-db', 'revinzo'])).toEqual([])
+    expect(foreign(['revinzo-test', 'other-app', 'revinzoish'])).toEqual(['other-app', 'revinzoish'])
+  })
+})

@@ -4,6 +4,7 @@ import { SYSTEM_EMAIL_KINDS, SYSTEM_EMAILS } from '../../src/shared/system-email
 import { BrevoTransport } from '../../src/worker/email/brevo-transport'
 import { emailTransport, renderSystemEmail, sendSystemEmail } from '../../src/worker/email/system-email'
 import type { Env } from '../../src/worker/env'
+import { networkOf } from '../../src/worker/lib/rate-limit'
 
 const email = { kind: 'signup', to: 'person@example.com', subject: 'Hi', text: 'Text', html: '<p>Text</p>', idempotencyKey: '0b5e6e0c-55f3-4c6e-9d0c-1c2d3e4f5a6b' }
 const sender = { email: 'noreply@example.com', name: 'REVINZO' }
@@ -100,5 +101,16 @@ describe('texts', () => {
     expect(m.text).not.toContain('https://evil')
     expect(m.text).not.toContain('evil.example')
     expect(m.subject).not.toMatch(/[\r\n]/)
+  })
+})
+
+describe('rate limits', () => {
+  it('count a whole IPv6 network as one address', () => {
+    expect(networkOf('2001:db8:1:2:3:4:5:6')).toBe('2001:db8:1:2::/64')
+    expect(networkOf('2001:0DB8:1:2::9')).toBe('2001:db8:1:2::/64')
+    expect(networkOf('2001:db8::1')).toBe('2001:db8:0:0::/64')
+    expect(networkOf('::1')).toBe('0:0:0:0::/64')
+    expect(networkOf('192.0.2.7')).toBe('192.0.2.7')
+    expect(networkOf('::ffff:192.0.2.7')).toBe('::ffff:192.0.2.7')
   })
 })

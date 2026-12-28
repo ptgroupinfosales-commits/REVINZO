@@ -114,11 +114,13 @@ export const findRequest = async (env: Env, token: string): Promise<RequestRow |
 /** The link was delivered to the mailbox and used by its reader: this is the evidence that counts. */
 export async function confirmRequest(env: Env, r: RequestRow, customer: Contact): Promise<void> {
   if (!customer.email || (await addressHash(env, r.tenant_id, customer.email)) !== r.address_hash) throw new ApiError(404, 'link_invalid')
-  await env.DB.batch([
-    env.DB.prepare('DELETE FROM consent_requests WHERE token_hash = ?').bind(r.token_hash),
+  const results = await env.DB.batch([
     ...(await consentStatements(env, {
       tenantId: r.tenant_id, customerId: r.customer_id, contact: customer, channel: 'email', purpose: 'marketing', action: 'granted', source: r.source, evidence: r.evidence, actorId: r.actor_user_id,
       confirmedAt: new Date().toISOString(),
+      requestHash: r.token_hash,
     })),
+    env.DB.prepare('DELETE FROM consent_requests WHERE token_hash = ?').bind(r.token_hash),
   ])
+  if (results.at(-1)!.meta.changes === 0) throw new ApiError(404, 'link_invalid')
 }

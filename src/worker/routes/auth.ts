@@ -340,6 +340,8 @@ auth.post('/sessions/end-others', requireUser, async (c) => {
 auth.post('/two-step/setup', requireUser, async (c) => {
   const body = await readBody(c, reauthSchema)
   const user = c.get('user')
+  // Otherwise someone could make an account for another person's address and lock that person out with a second step.
+  if (!user.emailVerified) throw new ApiError(403, 'email_not_verified')
   await rateLimit(c, 'password', user.id, 10, 900)
   const account = await getAccount(c.env, user.id)
   if (account.totp_enabled_at) throw new ApiError(409, 'two_step_already_on')

@@ -107,7 +107,7 @@ export const vi: Dictionary = {
   'privacy.doubleOptIn': 'Để khách xác nhận qua email',
   'privacy.doubleOptInHint': 'Đồng ý nhận ưu đãi qua email chỉ có hiệu lực sau khi khách mở liên kết. Sau khi khách hủy nhận tin, bước này luôn bắt buộc.',
   'consent.recordEmail': 'Nếu cần xác nhận, khách sẽ nhận email có liên kết trước.',
-  'consent.waiting': 'Đang chờ khách xác nhận nhận ưu đãi qua email, đến {date}.',
+  'consent.waiting': 'Đang chờ khách đồng ý nhận ưu đãi qua email, đến {date}.',
   'consent.confirmed': 'khách đã xác nhận',
   'confirmConsent.title': 'Nhận ưu đãi từ {business}?',
   'confirmConsent.body': 'Hãy xác nhận bạn muốn nhận ưu đãi và nhắc hẹn qua email. Bạn có thể dừng bất cứ lúc nào.',
