@@ -1,0 +1,64 @@
+# Architecture
+
+```
+Browser ── one origin ──► Cloudflare Worker
+                            ├─ static files (dist/, React app)
+                            ├─ /api/*  Hono routes → services → D1
+                            └─ every 5 minutes: care planning, outbox, clean-up
+                                                     │
+                                                     ▼
+                                       MessageProvider (V1: mock only)
+```
+
+| Folder | Content |
+| --- | --- |
+| `src/shared` | Rules without I/O (retention, segments, CSV, schedule, templates), schemas, permissions, modules, texts |
+| `src/worker/lib` | Sessions, permissions, crypto, rate limits, audit, redacted logging |
+| `src/worker/routes` | HTTP only: permission, validation, response |
+| `src/worker/services` | Business logic and SQL |
+| `src/worker/providers` | Interfaces and mocks for messages and booking systems |
+| `src/web` | React app |
+| `migrations` | D1 schema, applied in order |
+
+## Decisions
+
+| Decision | Reason |
+| --- | --- |
+| One database, `tenant_id` on every row, composite foreign keys | Simple to run. The database itself refuses a link between two tenants |
+| Tenant from the session, membership read on every request | An id in a request can never select a business; removed members lose access at once |
+| Own sessions in D1, only token hashes stored | No paid identity service; sessions can be revoked |
+| Retention computed when read | Always explainable and current. See the size limit in KNOWN_ISSUES |
+| Outbox table instead of a queue service | No paid product; atomic with the data; easy to inspect |
+| Unique idempotency key per message | Repeating a job cannot create a second message |
+| Final gate in a single SQL statement | The emergency stop and a withdrawn consent win, even during a run |
+| Campaign content and recipients frozen on submission | The owner approves exactly what goes out |
+| Check-ins need confirmation by the team | A public form cannot create customers or consent |
+| Erasure keeps anonymous visits and keyed hashes | Statistics stay correct; the person stays opted out and is not synced back |
+| Plain Vite build served by `wrangler dev` | Local runs behave like the hosted Worker, including security headers |
+
+## Outbox
+
+`queued → leased → dispatching → sent | failed | skipped | cancelled`. A worker leases rows for two minutes. Temporary
+errors are retried after 5, 10 and 20 minutes, at most 4 attempts. If a run stops after handing a message to the provider,
+it is retried only when the provider supports idempotency keys; otherwise it ends as `unknown_outcome`, never as a duplicate.
+
+## Extension points
+
+- **Message channel** — implement `providers/message-provider.ts`. A real provider needs an official API, credentials and the
+  owner's permission. The email header `List-Unsubscribe` must use `/api/public/unsubscribe/<token>` (one-click POST);
+  `/u/<token>` is the page for people.
+- **Booking system** — implement `providers/sync-adapter.ts`. The sync service handles matching,
+  duplicates, errors and data age.
+- **Module** — add it to `src/shared/modules.ts`, guard its routes with `requireModule`, add a migration and texts. The server
+  refuses to enable a module that is still `planned`.
+- **Language** — add the code to `LANGUAGES` and a dictionary; the compiler lists what is missing.
+
+## Recovery
+
+| Problem | What to do |
+| --- | --- |
+| Wrong messages are going out | *Stop all sending* (business) or the platform stop. Queued messages stay; cancel the campaign, then resume |
+| Wrong import | *Undo import*, within 30 days. Records changed or used since are kept |
+| A run crashed | Nothing: leases expire after two minutes and the next run continues |
+| Bad database change on a hosted environment | Restore with D1 Time Travel; see DEPLOYMENT |
+| `APP_SECRET` lost or leaked | Replacing it ends all unsubscribe and feedback links **and the opt-out hashes no longer match**. Stop all sending first; rebuild opt-outs from the consent records before resuming. Those of erased people cannot be rebuilt |

@@ -1,0 +1,56 @@
+# Product specification — V1
+
+REVINZO shows a local business which customers are due to return, explains why, and helps to invite them back with
+permission. Every message needs consent and an owner's approval.
+
+## People
+
+| Role | Can |
+| --- | --- |
+| Staff | See and edit customers, visits and consent; confirm QR check-ins |
+| Manager | Also: growth, imports, prepare campaigns and automatic messages, feedback, QR page, sync, **stop** sending |
+| Owner | Also: approve messages, resume sending, export and delete data, settings, team, audit log |
+| Platform administrator | Businesses, modules and the platform-wide stop. No access to customer records or messages |
+
+## Features
+
+| | Feature | Behaviour in V1 |
+| --- | --- | --- |
+| A | Onboarding | Business type, country, time zone and language; services with return times are filled in for review |
+| B | Roles | Owner, manager, staff through invitation links; one person can work for several businesses |
+| C | CRM | Profiles, tags, search, status filter, visit history, preferred staff, saved segments, duplicate warning and list; CSV import with check, evidence and undo; CSV export |
+| D | Retention | See below |
+| E | Overview | What to do now, visits and returning customers against the previous 30 days, visits per week |
+| F | Campaigns | Audience, four languages, live preview, schedule, approval, cancellation, simulated delivery, retry |
+| G | Consent | Per channel and purpose, with evidence; unsubscribe page; suppression list; quiet hours; frequency limit |
+| H | Care | Before and after a visit, thank-you, rebooking reminder, feedback request. All off until an owner enables them |
+| I | QR | Permanent address, business information, booking link, check-in confirmed by the team, opt-out |
+| J | Sync | Standalone, CSV, or the ABOOKBEAUTY **demo** adapter; history, errors and data age |
+
+## Return rules
+
+No predictions: a fixed set of rules, and the reason is always shown.
+
+1. **Own rhythm** — the median time between visits, once there are at least 3 gaps.
+2. **Service** — otherwise the return time the business set for the last service.
+3. **Default** — otherwise 42 days.
+
+A customer is *due* from 3 days before the expected date and *inactive* after at least 90 days without a visit and twice
+their usual interval. A future booking always takes them off the list. A past booking without a result also does, until
+someone records what happened. All numbers can be changed in Settings.
+
+When visit data from a connected system is too old, REVINZO stops recommending and holds messages that depend on it.
+
+## Messages
+
+Draft → waiting for approval → scheduled → sending → completed, or cancelled at any point before the end. Submitting
+freezes the text and the list of people; the owner approves exactly that. Just before sending each message is checked
+again: approval, emergency stop, consent, opt-out, new booking or visit, data age, quiet hours and frequency.
+
+The campaign result counts customers who visited after a message. It is shown as an observation, not as proof that the
+message caused the visit.
+
+## Principles
+
+- Feedback is private. Asking for public reviews (planned) must reach all customers equally, without rewards.
+- No legal compliance is claimed. The tools support good practice; the business remains responsible.

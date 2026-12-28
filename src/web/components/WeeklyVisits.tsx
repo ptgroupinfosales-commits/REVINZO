@@ -57,7 +57,7 @@ export function WeeklyVisits({ weeks, timezone }: { weeks: Overview['weeks']; ti
                 <path className={active === i ? 'bar active' : 'bar'} d={`M${x} ${H - BOTTOM}V${top + r}Q${x} ${top} ${x + r} ${top}H${x + bar - r}Q${x + bar} ${top} ${x + bar} ${top + r}V${H - BOTTOM}Z`} />
               )}
               {(weeks.length - 1 - i) % 3 === 0 && (
-                <text x={x + bar / 2} y={H - 6} textAnchor="middle">
+                <text x={i === weeks.length - 1 ? W : x + bar / 2} y={H - 6} textAnchor={i === weeks.length - 1 ? 'end' : 'middle'}>
                   {short(w.to)}
                 </text>
               )}

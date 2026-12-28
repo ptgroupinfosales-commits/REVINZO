@@ -132,7 +132,7 @@ input[readonly], input:disabled, select:disabled { background: var(--bg); color:
 .list a:hover { background: var(--bg); }
 .list a:focus-visible { outline-offset: -3px; box-shadow: none; }
 .list-main { display: grid; min-width: 0; overflow-wrap: anywhere; }
-.list-side { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; text-align: right; }
+.list-side { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; text-align: right; }
 .rows > li:not(.top) > .list-side { flex-direction: row; align-items: center; gap: 12px; }
 .list-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; font-size: 0.875rem; }
 .pager { display: flex; justify-content: center; align-items: center; gap: 16px; padding: 20px 0; }

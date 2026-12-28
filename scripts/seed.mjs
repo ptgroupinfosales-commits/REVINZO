@@ -5,6 +5,7 @@ import { randomBytes, randomUUID, scryptSync } from 'node:crypto'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DEFAULT_CARE } from '../src/shared/presets.ts'
 
 const extra = process.argv.slice(2) // e.g. --persist-to <dir>
 if (extra.some((a) => a === '--remote' || a.startsWith('--env'))) {
@@ -48,6 +49,10 @@ function business({ name, type, services, staff, language, customers }) {
   const staffRows = staff.map((n) => ({ id: randomUUID(), n }))
   for (const s of staffRows) insert('staff_members', { id: s.id, tenant_id: t, name: s.n, created_at: iso(-200) })
   insert('qr_pages', { tenant_id: t, code: randomBytes(9).toString('base64url'), published: 1, config: JSON.stringify({ headline: `Welcome to ${name}`, description: 'This is a demo page with invented data.', openingHours: 'Tue – Sat 9:00 – 18:00' }), updated_at: iso(-1) })
+  // Off, as for every new business.
+  for (const [kind, rule] of Object.entries(DEFAULT_CARE)) {
+    insert('care_rules', { id: randomUUID(), tenant_id: t, kind, channel: 'email', offset_hours: rule.offsetHours, content: JSON.stringify(rule.content), created_at: iso(-200), updated_at: iso(-200) })
+  }
   insert('templates', {
     id: randomUUID(), tenant_id: t, name: 'Time to return', kind: 'campaign', created_at: iso(-190), updated_at: iso(-190),
     content: JSON.stringify({
