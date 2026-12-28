@@ -1,0 +1,128 @@
+import { z } from 'zod'
+import {
+  APPOINTMENT_STATUSES,
+  BUSINESS_TYPES,
+  CARE_KINDS,
+  CHANNELS,
+  COUNTRY_CODES,
+  LANGUAGES,
+  PURPOSES,
+  ROLES,
+  SYNC_MODES,
+} from './constants'
+import { isValidTimezone } from './domain/schedule'
+import { segmentRulesSchema } from './domain/segments'
+import { contentSchema } from './domain/templates'
+
+const id = z.string().min(1).max(40)
+const name = z.string().trim().min(1).max(100)
+const iso = z.iso.datetime({ offset: true }).transform((v) => new Date(v).toISOString())
+export const passwordSchema = z.string().min(10).max(200)
+const language = z.enum(LANGUAGES)
+
+export const businessSchema = z.object({
+  name,
+  businessType: z.enum(BUSINESS_TYPES),
+  country: z.enum(COUNTRY_CODES),
+  timezone: z.string().max(60).refine(isValidTimezone, 'invalid_timezone'),
+  defaultLanguage: language,
+})
+
+export const signupSchema = z.object({
+  userName: name,
+  email: z.string().max(254),
+  password: passwordSchema,
+  language,
+  business: businessSchema,
+})
+export const loginSchema = z.object({ email: z.string().max(254), password: z.string().max(200) })
+export const passwordChangeSchema = z.object({ current: z.string().max(200), next: passwordSchema })
+export const acceptInviteSchema = z.object({
+  token: z.string().max(100),
+  name: name.optional(),
+  password: z.string().min(1).max(200),
+  language: language.default('en'),
+})
+export const inviteSchema = z.object({ email: z.string().max(254), role: z.enum(ROLES) })
+
+export const serviceSchema = z.object({
+  name,
+  returnIntervalDays: z.number().int().min(1).max(730).nullable(),
+  active: z.boolean().default(true),
+})
+export const staffSchema = z.object({ name, active: z.boolean().default(true) })
+
+export const customerSchema = z.object({
+  firstName: name,
+  lastName: z.string().trim().max(100).default(''),
+  email: z.string().trim().max(254).default(''),
+  phone: z.string().trim().max(40).default(''),
+  language: language.nullable().default(null),
+  preferredStaffId: id.nullable().default(null),
+  notes: z.string().trim().max(2000).default(''),
+  tags: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
+  allowDuplicate: z.boolean().default(false),
+})
+export type CustomerInput = z.input<typeof customerSchema>
+
+export const appointmentSchema = z.object({
+  serviceId: id.nullable().default(null),
+  staffId: id.nullable().default(null),
+  startAt: iso,
+  status: z.enum(APPOINTMENT_STATUSES),
+})
+export const consentChangeSchema = z.object({
+  channel: z.enum(CHANNELS),
+  purpose: z.enum(PURPOSES),
+  action: z.enum(['granted', 'withdrawn']),
+  evidence: z.string().trim().min(3).max(500),
+})
+
+export const importPreviewSchema = z.object({
+  kind: z.enum(['customers', 'appointments']),
+  filename: z.string().trim().min(1).max(200),
+  csv: z.string().min(1).max(1_000_000),
+})
+export const importCommitSchema = z.object({ duplicateStrategy: z.enum(['skip', 'update']) })
+
+export const segmentSchema = z.object({ name, rules: segmentRulesSchema })
+
+export const templateSchema = z.object({
+  name,
+  kind: z.enum(['campaign', ...CARE_KINDS]),
+  content: contentSchema,
+})
+export const campaignSchema = z.object({
+  name,
+  channel: z.enum(CHANNELS),
+  rules: segmentRulesSchema,
+  content: contentSchema,
+  scheduledAt: iso.nullable().default(null),
+})
+export const careRuleSchema = z.object({
+  kind: z.enum(CARE_KINDS),
+  serviceId: id.nullable().default(null),
+  channel: z.enum(CHANNELS),
+  offsetHours: z.number().int().min(0).max(720),
+  content: contentSchema,
+})
+
+export const checkinSchema = z.object({
+  firstName: name,
+  lastName: z.string().trim().max(100).default(''),
+  email: z.string().trim().max(254).default(''),
+  phone: z.string().trim().max(40).default(''),
+  language,
+  marketingChannels: z.array(z.enum(CHANNELS)).max(3).default([]),
+})
+export const optOutSchema = z.object({ contact: z.string().trim().min(3).max(254) })
+export const preferencesSchema = z.object({
+  token: z.string().max(400),
+  marketing: z.partialRecord(z.enum(CHANNELS), z.boolean()),
+})
+export const feedbackSchema = z.object({
+  token: z.string().max(400),
+  rating: z.number().int().min(1).max(5),
+  comment: z.string().trim().max(2000).default(''),
+})
+export const syncModeSchema = z.object({ mode: z.enum(SYNC_MODES) })

@@ -1,0 +1,357 @@
+import type { CareKind, Channel, Language, Purpose } from '../../shared/constants'
+import { DAY_MS, HOUR_MS } from '../../shared/constants'
+import type { ModuleKey } from '../../shared/modules'
+import { isActionable, quietUntil, RETRY_LIMIT, retryDelayMs, type Freshness } from '../../shared/domain/schedule'
+import { needsFreshData, segmentRulesSchema, type CustomerSnapshot } from '../../shared/domain/segments'
+import { contentSchema, pickLanguage, render, usesVariable, type MessageContent, type TemplateVariable } from '../../shared/domain/templates'
+import { UNSUBSCRIBE_LINE } from '../../shared/presets'
+import type { Env, Tenant } from '../env'
+import { randomToken, signToken } from '../lib/crypto'
+import { log } from '../lib/log'
+import type { MessageProvider } from '../providers/message-provider'
+import { addressFor, addressHash, contactBlock, loadConsentState } from './consent'
+import { loadFreshness, loadSnapshots } from './snapshots'
+
+const LEASE_MS = 2 * 60_000
+/** An approved campaign that could not go out within this time is no longer what the owner approved. */
+export const CAMPAIGN_TTL_MS = 7 * DAY_MS
+
+interface MessageRow {
+  id: string
+  customer_id: string
+  campaign_id: string | null
+  care_rule_id: string | null
+  appointment_id: string | null
+  kind: 'campaign' | CareKind
+  channel: Channel
+  purpose: Purpose
+  idempotency_key: string
+  attempts: number
+  expires_at: string | null
+}
+
+export interface RunSummary {
+  sent: number
+  skipped: number
+  deferred: number
+  failed: number
+  retrying: number
+  paused: boolean
+}
+
+export interface RenderedMessage {
+  language: Language
+  subject: string
+  body: string
+  unsubscribeUrl: string | null
+}
+
+export async function renderMessage(
+  env: Env,
+  tenant: Tenant,
+  content: MessageContent,
+  customer: { id: string; firstName: string; language: Language | null },
+  channel: Channel,
+  purpose: Purpose,
+  extra: { qrCode: string | null; serviceName?: string; startAt?: string; appointmentId?: string },
+): Promise<RenderedMessage> {
+  const language = pickLanguage(content, customer.language, tenant.defaultLanguage)
+  const text = content[language]!
+  const unsubscribeUrl = `${env.PUBLIC_ORIGIN}/u/${await signToken(env.APP_SECRET, 'preferences', [tenant.id, customer.id, channel])}`
+  const vars: Partial<Record<TemplateVariable, string>> = {
+    first_name: customer.firstName,
+    business_name: tenant.name,
+    service_name: extra.serviceName ?? '',
+    booking_link: tenant.settings.contact.bookingUrl || (extra.qrCode ? `${env.PUBLIC_ORIGIN}/q/${extra.qrCode}` : ''),
+    unsubscribe_link: unsubscribeUrl,
+    appointment_time: extra.startAt
+      ? new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short', timeZone: tenant.timezone }).format(
+          new Date(extra.startAt),
+        )
+      : '',
+    feedback_link: extra.appointmentId
+      ? `${env.PUBLIC_ORIGIN}/f/${await signToken(env.APP_SECRET, 'feedback', [tenant.id, extra.appointmentId])}`
+      : '',
+  }
+  let body = text.body
+  if (purpose === 'marketing' && !usesVariable(body, 'unsubscribe_link')) body += `\n\n${UNSUBSCRIBE_LINE[language]}`
+  return {
+    language,
+    subject: render(text.subject, vars),
+    body: render(body, vars),
+    unsubscribeUrl: purpose === 'marketing' ? unsubscribeUrl : null,
+  }
+}
+
+type Decision =
+  | { action: 'send'; to: string; message: RenderedMessage }
+  | { action: 'skip'; reason: string }
+  | { action: 'cancel'; reason: string }
+  | { action: 'defer'; reason: string; until: Date }
+
+/** Runs seconds before sending, on current data. Everything approved earlier is checked again here. */
+async function finalCheck(env: Env, tenant: Tenant, m: MessageRow, freshness: Freshness, now: Date): Promise<Decision> {
+  const skip = (reason: string): Decision => ({ action: 'skip', reason })
+  if (m.expires_at && m.expires_at <= now.toISOString()) return skip('expired')
+
+  const [campaign, rule, appointment, qr] = (await env.DB.batch([
+    env.DB.prepare('SELECT status, rules, content, submitted_at FROM campaigns WHERE tenant_id = ? AND id = ?').bind(tenant.id, m.campaign_id),
+    env.DB.prepare('SELECT enabled, content FROM care_rules WHERE tenant_id = ? AND id = ?').bind(tenant.id, m.care_rule_id),
+    env.DB.prepare(
+      `SELECT a.status, a.start_at, a.customer_id, s.name AS service_name FROM appointments a
+       LEFT JOIN services s ON s.tenant_id = a.tenant_id AND s.id = a.service_id WHERE a.tenant_id = ? AND a.id = ?`,
+    ).bind(tenant.id, m.appointment_id),
+    env.DB.prepare('SELECT code FROM qr_pages WHERE tenant_id = ?').bind(tenant.id),
+  ])) as [
+    D1Result<{ status: string; rules: string; content: string; submitted_at: string }>,
+    D1Result<{ enabled: number; content: string }>,
+    D1Result<{ status: string; start_at: string; customer_id: string | null; service_name: string | null }>,
+    D1Result<{ code: string }>,
+  ]
+  const c = campaign.results[0]
+  const r = rule.results[0]
+  const a = appointment.results[0]
+
+  if (m.campaign_id && c?.status !== 'sending') return { action: 'cancel', reason: 'campaign_cancelled' }
+  if (m.care_rule_id && r?.enabled !== 1) return { action: 'cancel', reason: 'rule_disabled' }
+  const source = c?.content ?? r?.content
+  if (!source) return skip('no_content')
+
+  if (m.appointment_id) {
+    const expected = m.kind === 'pre_service' ? 'booked' : 'completed'
+    if (a?.status !== expected || a.customer_id !== m.customer_id) return skip('appointment_changed')
+    if (m.kind === 'pre_service' && a.start_at <= now.toISOString()) return skip('expired')
+  }
+
+  const customer: CustomerSnapshot | undefined = (await loadSnapshots(env, tenant, now, [m.customer_id]))[0]
+  if (!customer) return skip('customer_not_found')
+
+  const state = await loadConsentState(env, tenant.id, m.channel, [m.customer_id])
+  const block = await contactBlock(env, tenant.id, customer, m.channel, m.purpose, state, tenant.settings.messaging.transactionalRequiresConsent)
+  if (block) return skip(block)
+
+  const rules = c ? segmentRulesSchema.parse(JSON.parse(c.rules)) : null
+  const dependsOnVisits = rules ? needsFreshData(rules) : m.kind === 'pre_service' || m.kind === 'rebook_reminder'
+  if (dependsOnVisits && !isActionable(freshness)) {
+    return { action: 'defer', reason: 'data_stale', until: new Date(now.getTime() + 6 * HOUR_MS) }
+  }
+  const { status, lastVisitAt } = customer.retention
+  if ((rules?.excludeBooked || m.kind === 'rebook_reminder') && (status === 'booked' || status === 'unresolved')) {
+    return skip('already_booked')
+  }
+  // Someone who came back after the audience was approved is no longer "due" or "inactive".
+  const audienceIsLapsed = rules && (rules.retention.length > 0 || rules.lastVisitBeforeDays !== null)
+  if (audienceIsLapsed && c && lastVisitAt && lastVisitAt > c.submitted_at) return skip('visited_since')
+  if (m.kind === 'rebook_reminder' && status !== 'due') return skip('no_longer_due')
+
+  const until = quietUntil(now, tenant.timezone, tenant.settings.messaging)
+  if (until) return { action: 'defer', reason: 'quiet_hours', until }
+
+  let serviceName = a?.service_name ?? undefined
+  if (m.kind === 'rebook_reminder' && customer.retention.interval?.serviceId) {
+    serviceName =
+      (await env.DB.prepare('SELECT name FROM services WHERE tenant_id = ? AND id = ?')
+        .bind(tenant.id, customer.retention.interval.serviceId)
+        .first<string>('name')) ?? undefined
+  }
+  const message = await renderMessage(env, tenant, contentSchema.parse(JSON.parse(source)), customer, m.channel, m.purpose, {
+    qrCode: qr.results[0]?.code ?? null,
+    serviceName,
+    startAt: a?.start_at,
+    appointmentId: m.appointment_id ?? undefined,
+  })
+  return { action: 'send', to: addressFor(m.channel, customer)!, message }
+}
+
+/**
+ * Last gate, atomic in SQL: emergency stop, cancellation, consent, suppression and frequency are evaluated in the
+ * same statement that marks the message as dispatching. A stop pressed during `finalCheck` still wins.
+ */
+async function passGate(env: Env, tenant: Tenant, m: MessageRow, lease: string, to: string, message: RenderedMessage, provider: MessageProvider, now: Date): Promise<boolean> {
+  const { marketingMax, marketingPeriodDays } = tenant.settings.messaging
+  const result = await env.DB.prepare(
+    `UPDATE messages SET status = 'dispatching', attempts = attempts + 1, dispatched_at = ?1, updated_at = ?1,
+       lease_until = ?2, subject = ?3, body = ?4, provider = ?5, reason = NULL
+     WHERE id = ?6 AND tenant_id = ?7 AND status = 'leased' AND lease_token = ?8
+       AND EXISTS (SELECT 1 FROM platform_state WHERE id = 1 AND sending_paused = 0)
+       AND EXISTS (SELECT 1 FROM tenants t WHERE t.id = ?7 AND t.sending_paused = 0 AND t.status = 'active')
+       AND (campaign_id IS NULL OR EXISTS (SELECT 1 FROM campaigns c WHERE c.id = campaign_id AND c.tenant_id = ?7 AND c.status = 'sending'))
+       AND (care_rule_id IS NULL OR EXISTS (SELECT 1 FROM care_rules r WHERE r.id = care_rule_id AND r.tenant_id = ?7 AND r.enabled = 1))
+       AND NOT EXISTS (SELECT 1 FROM consents k WHERE k.tenant_id = ?7 AND k.customer_id = messages.customer_id
+             AND k.channel = messages.channel AND k.purpose = messages.purpose AND k.status = 'withdrawn')
+       AND NOT EXISTS (SELECT 1 FROM suppressions s WHERE s.tenant_id = ?7 AND s.channel = messages.channel AND s.address_hash = ?9
+             AND (messages.purpose = 'marketing' OR s.reason = 'manual'))
+       AND (purpose <> 'marketing' OR (
+             EXISTS (SELECT 1 FROM consents k WHERE k.tenant_id = ?7 AND k.customer_id = messages.customer_id
+               AND k.channel = messages.channel AND k.purpose = 'marketing' AND k.status = 'granted')
+             AND (SELECT COUNT(*) FROM messages o WHERE o.tenant_id = ?7 AND o.customer_id = messages.customer_id AND o.id <> messages.id
+               AND o.purpose = 'marketing' AND o.status IN ('sent','dispatching') AND o.dispatched_at > ?10) < ?11))`,
+  )
+    .bind(
+      now.toISOString(),
+      new Date(now.getTime() + LEASE_MS).toISOString(),
+      message.subject,
+      message.body,
+      provider.key,
+      m.id,
+      tenant.id,
+      lease,
+      await addressHash(env, tenant.id, to),
+      new Date(now.getTime() - marketingPeriodDays * DAY_MS).toISOString(),
+      marketingMax,
+    )
+    .run()
+  return result.meta.changes === 1
+}
+
+async function overFrequencyLimit(env: Env, tenant: Tenant, m: MessageRow, now: Date): Promise<boolean> {
+  if (m.purpose !== 'marketing') return false
+  const { marketingMax, marketingPeriodDays } = tenant.settings.messaging
+  const count = await env.DB.prepare(
+    `SELECT COUNT(*) AS n FROM messages WHERE tenant_id = ? AND customer_id = ? AND id <> ? AND purpose = 'marketing'
+       AND status IN ('sent','dispatching') AND dispatched_at > ?`,
+  )
+    .bind(tenant.id, m.customer_id, m.id, new Date(now.getTime() - marketingPeriodDays * DAY_MS).toISOString())
+    .first<number>('n')
+  return (count ?? 0) >= marketingMax
+}
+
+export async function isSendingPaused(env: Env, tenantId: string): Promise<boolean> {
+  const row = await env.DB.prepare(
+    `SELECT (SELECT sending_paused FROM platform_state WHERE id = 1) AS platform, sending_paused, status FROM tenants WHERE id = ?`,
+  )
+    .bind(tenantId)
+    .first<{ platform: number; sending_paused: number; status: string }>()
+  // Fail closed when the state cannot be read.
+  return !row || row.platform !== 0 || row.sending_paused === 1 || row.status !== 'active'
+}
+
+/** Turns due, approved campaigns into outbox rows. Safe to repeat: the idempotency key is unique. */
+async function enqueueDueCampaigns(env: Env, tenantId: string, now: Date): Promise<void> {
+  const iso = now.toISOString()
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO messages (id, tenant_id, customer_id, campaign_id, kind, channel, purpose, idempotency_key, next_attempt_at, expires_at, created_at, updated_at)
+       SELECT lower(hex(randomblob(16))), c.tenant_id, r.customer_id, c.id, 'campaign', c.channel, 'marketing',
+         'campaign:' || c.id || ':' || r.customer_id, ?1, ?2, ?1, ?1
+       FROM campaigns c JOIN campaign_recipients r ON r.campaign_id = c.id AND r.tenant_id = c.tenant_id
+       WHERE c.tenant_id = ?3 AND c.status = 'scheduled' AND c.scheduled_at <= ?1
+       ON CONFLICT DO NOTHING`,
+    ).bind(iso, new Date(now.getTime() + CAMPAIGN_TTL_MS).toISOString(), tenantId),
+    env.DB.prepare(
+      `UPDATE campaigns SET status = 'sending', started_at = ?1, updated_at = ?1
+       WHERE tenant_id = ?2 AND status = 'scheduled' AND scheduled_at <= ?1`,
+    ).bind(iso, tenantId),
+  ])
+}
+
+export async function processTenant(
+  env: Env,
+  tenant: Tenant,
+  modules: Record<ModuleKey, boolean>,
+  provider: MessageProvider,
+  now: Date,
+  limit = 50,
+): Promise<RunSummary> {
+  const summary: RunSummary = { sent: 0, skipped: 0, deferred: 0, failed: 0, retrying: 0, paused: false }
+  if (await isSendingPaused(env, tenant.id)) return { ...summary, paused: true }
+  if (modules.growth) await enqueueDueCampaigns(env, tenant.id, now)
+
+  const iso = now.toISOString()
+  // Crashed after handing over to the provider. Retry only when the provider can recognise the repeat.
+  await env.DB.prepare(
+    `UPDATE messages SET status = 'failed', reason = 'unknown_outcome', updated_at = ?1
+     WHERE tenant_id = ?2 AND status = 'dispatching' AND lease_until < ?1 AND (?3 = 0 OR attempts >= ?4)`,
+  )
+    .bind(iso, tenant.id, provider.supportsIdempotency ? 1 : 0, RETRY_LIMIT)
+    .run()
+
+  const lease = randomToken(12)
+  const { results: claimed } = await env.DB.prepare(
+    `UPDATE messages SET status = 'leased', lease_token = ?1, lease_until = ?2, updated_at = ?3
+     WHERE id IN (
+       SELECT id FROM messages WHERE tenant_id = ?4 AND next_attempt_at <= ?3
+         AND (status = 'queued' OR (status IN ('leased','dispatching') AND lease_until < ?3))
+         AND (campaign_id IS NULL OR ?5 = 1) AND (care_rule_id IS NULL OR ?6 = 1)
+       ORDER BY next_attempt_at LIMIT ?7)
+     RETURNING *`,
+  )
+    .bind(lease, new Date(now.getTime() + LEASE_MS).toISOString(), iso, tenant.id, modules.growth ? 1 : 0, modules.care ? 1 : 0, limit)
+    .all<MessageRow>()
+
+  const settle = (id: string, status: string, reason: string | null, nextAttempt?: Date, providerId?: string) =>
+    env.DB.prepare(
+      `UPDATE messages SET status = ?, reason = ?, next_attempt_at = COALESCE(?, next_attempt_at),
+         provider_message_id = COALESCE(?, provider_message_id), lease_token = NULL, lease_until = NULL, updated_at = ?
+       WHERE id = ? AND tenant_id = ? AND lease_token = ? AND status IN ('leased','dispatching')`,
+    )
+      .bind(status, reason, nextAttempt?.toISOString() ?? null, providerId ?? null, new Date().toISOString(), id, tenant.id, lease)
+      .run()
+
+  const freshness = claimed.length ? await loadFreshness(env, tenant, now) : null
+  for (const m of claimed) {
+    try {
+      const decision = await finalCheck(env, tenant, m, freshness!, now)
+      if (decision.action === 'skip') {
+        await settle(m.id, 'skipped', decision.reason)
+        summary.skipped++
+        continue
+      }
+      if (decision.action === 'cancel') {
+        await settle(m.id, 'cancelled', decision.reason)
+        continue
+      }
+      if (decision.action === 'defer') {
+        await settle(m.id, 'queued', decision.reason, decision.until)
+        summary.deferred++
+        continue
+      }
+      if (await overFrequencyLimit(env, tenant, m, now)) {
+        await settle(m.id, 'skipped', 'frequency_limit')
+        summary.skipped++
+        continue
+      }
+      if (!(await passGate(env, tenant, m, lease, decision.to, decision.message, provider, now))) {
+        // Something changed in the last moment. Put it back; the next run gives the precise reason.
+        await settle(m.id, 'queued', 'rechecking')
+        if (await isSendingPaused(env, tenant.id)) summary.paused = true
+        summary.deferred++
+        continue
+      }
+      const attempt = m.attempts + 1
+      const result = await provider.send({
+        idempotencyKey: m.idempotency_key,
+        messageId: m.id,
+        tenantId: tenant.id,
+        channel: m.channel,
+        to: decision.to,
+        subject: decision.message.subject,
+        body: decision.message.body,
+        unsubscribeUrl: decision.message.unsubscribeUrl,
+        attempt,
+      })
+      if (result.ok) {
+        await settle(m.id, 'sent', null, undefined, result.providerMessageId)
+        summary.sent++
+      } else if (result.permanent || attempt >= RETRY_LIMIT) {
+        await settle(m.id, 'failed', result.code)
+        summary.failed++
+      } else {
+        await settle(m.id, 'queued', result.code, new Date(now.getTime() + retryDelayMs(attempt)))
+        summary.retrying++
+      }
+    } catch (error) {
+      // Leave the lease to expire; the message is then retried or marked unknown_outcome.
+      log('error', 'message_processing_failed', { messageId: m.id, error: String(error) })
+    }
+  }
+
+  await env.DB.prepare(
+    `UPDATE campaigns SET status = 'completed', completed_at = ?1, updated_at = ?1
+     WHERE tenant_id = ?2 AND status = 'sending' AND NOT EXISTS (
+       SELECT 1 FROM messages m WHERE m.tenant_id = ?2 AND m.campaign_id = campaigns.id AND m.status IN ('queued','leased','dispatching'))`,
+  )
+    .bind(iso, tenant.id)
+    .run()
+  return summary
+}

@@ -1,0 +1,53 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Top level = LOCAL development only. Nothing here points at a remote resource.
+  "name": "revinzo-local",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "vars": { "APP_ENV": "local", "SIGNUP_ENABLED": "true", "PUBLIC_ORIGIN": "http://localhost:5173" },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "revinzo-local-db",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "observability": { "enabled": true },
+  "env": {
+    // TEST — not created or deployed yet. See docs/DEPLOYMENT.md.
+    "test": {
+      "name": "revinzo-test",
+      "vars": { "APP_ENV": "test", "SIGNUP_ENABLED": "true", "PUBLIC_ORIGIN": "https://REPLACE_WITH_TEST_HOST" },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "revinzo-test-db",
+          "database_id": "REPLACE_WITH_REVINZO_TEST_DB_ID",
+          "migrations_dir": "migrations"
+        }
+      ]
+    },
+    // PRODUCTION — not created or deployed yet. Requires explicit owner approval.
+    "production": {
+      "name": "revinzo",
+      "vars": { "APP_ENV": "production", "SIGNUP_ENABLED": "false", "PUBLIC_ORIGIN": "https://REPLACE_WITH_PRODUCTION_HOST" },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "revinzo-prod-db",
+          "database_id": "REPLACE_WITH_REVINZO_PROD_DB_ID",
+          "migrations_dir": "migrations"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,264 @@
+import { Hono } from 'hono'
+import { toCsv } from '../../shared/domain/csv'
+import { appointmentSchema, consentChangeSchema, customerSchema, importCommitSchema, importPreviewSchema } from '../../shared/schemas'
+import type { AppContext } from '../env'
+import { auditStatement } from '../lib/audit'
+import { allow } from '../lib/auth'
+import { newId } from '../lib/crypto'
+import { ApiError, notFound } from '../lib/errors'
+import { likePattern, readBody } from '../lib/util'
+import { consentStatements } from '../services/consent'
+import {
+  assertInTenant,
+  eraseCustomer,
+  exportCustomer,
+  findDuplicates,
+  getCustomer,
+  insertCustomerStatement,
+  parseContact,
+  tagStatements,
+  updateCustomerStatements,
+} from '../services/customers'
+import { commitImport, getImport, previewImport, rollbackImport } from '../services/imports'
+import { loadSnapshots } from '../services/snapshots'
+
+export const customers = new Hono<AppContext>()
+const PAGE_SIZE = 25
+
+customers.get('/', allow('customers.read'), async (c) => {
+  const q = (c.req.query('q') ?? '').trim().slice(0, 100)
+  const tag = (c.req.query('tag') ?? '').slice(0, 40)
+  const page = Math.max(1, Math.min(10_000, Number.parseInt(c.req.query('page') ?? '1', 10) || 1))
+  const digits = q.replace(/[\s().\-/]/g, '').replace(/^(00|0)/, '')
+  // SQLite's LIKE only folds ASCII, so accented capitals need the exact letter. Listed in KNOWN_ISSUES.
+  const where = `c.tenant_id = ?1
+    AND (?2 = '' OR (c.first_name || ' ' || c.last_name) LIKE ?3 ESCAPE '\\' OR c.email LIKE ?3 ESCAPE '\\' OR (?4 <> '' AND c.phone LIKE ?4 ESCAPE '\\'))
+    AND (?5 = '' OR EXISTS (SELECT 1 FROM customer_tags t WHERE t.tenant_id = ?1 AND t.customer_id = c.id AND t.tag = ?5))`
+  const binds = [c.get('tenant').id, q, likePattern(q), /^\+?\d{3,}$/.test(digits) ? likePattern(digits) : '', tag]
+  const [rows, total, tags] = await c.env.DB.batch([
+    c.env.DB.prepare(`SELECT c.id FROM customers c WHERE ${where} ORDER BY c.first_name COLLATE NOCASE, c.last_name COLLATE NOCASE, c.id LIMIT ${PAGE_SIZE} OFFSET ?6`).bind(...binds, (page - 1) * PAGE_SIZE),
+    c.env.DB.prepare(`SELECT COUNT(*) AS n FROM customers c WHERE ${where}`).bind(...binds),
+    c.env.DB.prepare('SELECT tag, COUNT(*) AS count FROM customer_tags WHERE tenant_id = ? GROUP BY tag ORDER BY tag').bind(c.get('tenant').id),
+  ])
+  const ids = (rows!.results as { id: string }[]).map((r) => r.id)
+  const byId = new Map((await loadSnapshots(c.env, c.get('tenant'), new Date(), ids)).map((s) => [s.id, s]))
+  return c.json({
+    customers: ids.map((id) => byId.get(id)).filter((s) => s !== undefined),
+    total: (total!.results[0] as { n: number }).n,
+    page,
+    pageSize: PAGE_SIZE,
+    tags: tags!.results,
+  })
+})
+
+customers.post('/', allow('customers.write'), async (c) => {
+  const body = await readBody(c, customerSchema)
+  const t = c.get('tenant')
+  const contact = parseContact(body, t.country)
+  await assertInTenant(c.env, t.id, 'staff_members', body.preferredStaffId)
+  if (!body.allowDuplicate) {
+    const duplicates = await findDuplicates(c.env, t.id, contact)
+    if (duplicates.length) throw new ApiError(409, 'duplicate_customer', { duplicates })
+  }
+  const id = newId()
+  await c.env.DB.batch([
+    insertCustomerStatement(c.env, t.id, id, { ...body, ...contact }, 'manual'),
+    ...tagStatements(c.env, t.id, id, body.tags),
+    auditStatement(c.env.DB, { tenantId: t.id, actorId: c.get('user').id, action: 'customer.created', targetType: 'customer', targetId: id }),
+  ])
+  return c.json({ id }, 201)
+})
+
+/** Groups that share an email address or phone number. */
+customers.get('/duplicates', allow('customers.read'), async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT 'email' AS field, email AS value, json_group_array(json_object('id', id, 'name', trim(first_name || ' ' || last_name))) AS members
+       FROM customers WHERE tenant_id = ?1 AND email IS NOT NULL GROUP BY email HAVING COUNT(*) > 1
+     UNION ALL
+     SELECT 'phone', phone, json_group_array(json_object('id', id, 'name', trim(first_name || ' ' || last_name)))
+       FROM customers WHERE tenant_id = ?1 AND phone IS NOT NULL GROUP BY phone HAVING COUNT(*) > 1 LIMIT 100`,
+  )
+    .bind(c.get('tenant').id)
+    .all<{ field: string; value: string; members: string }>()
+  return c.json({ groups: results.map((r) => ({ ...r, members: JSON.parse(r.members) as unknown })) })
+})
+
+customers.get('/export.csv', allow('customers.export'), async (c) => {
+  const t = c.get('tenant')
+  const snapshots = await loadSnapshots(c.env, t, new Date())
+  await auditStatement(c.env.DB, { tenantId: t.id, actorId: c.get('user').id, action: 'customers.exported', metadata: { count: snapshots.length } }).run()
+  const csv = toCsv([
+    ['first_name', 'last_name', 'email', 'phone', 'language', 'tags', 'completed_visits', 'last_visit', 'status'],
+    ...snapshots.map((s) => [s.firstName, s.lastName, s.email, s.phone, s.language, s.tags.join('|'), s.retention.visitCount, s.retention.lastVisitAt, s.retention.status]),
+  ])
+  return c.body('\uFEFF' + csv, 200, {
+    'Content-Type': 'text/csv; charset=utf-8',
+    'Content-Disposition': 'attachment; filename="revinzo-customers.csv"',
+    'Cache-Control': 'no-store',
+  })
+})
+
+// --- Imports ---
+
+customers.get('/imports', allow('customers.import'), async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT id, kind, filename, status, counts, created_at AS createdAt, committed_at AS committedAt FROM imports WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 50`,
+  )
+    .bind(c.get('tenant').id)
+    .all<{ counts: string }>()
+  return c.json({ imports: results.map((r) => ({ ...r, counts: JSON.parse(r.counts) as unknown })) })
+})
+
+customers.post('/imports', allow('customers.import'), async (c) => {
+  const body = await readBody(c, importPreviewSchema)
+  return c.json({ id: await previewImport(c.env, c.get('tenant'), c.get('user').id, body, new Date()) }, 201)
+})
+
+customers.get('/imports/:id', allow('customers.import'), async (c) => {
+  const t = c.get('tenant').id
+  const id = c.req.param('id')
+  await getImport(c.env, t, id)
+  const [head, rows] = await c.env.DB.batch([
+    c.env.DB.prepare('SELECT id, kind, filename, status, counts, created_at AS createdAt, committed_at AS committedAt FROM imports WHERE tenant_id = ? AND id = ?').bind(t, id),
+    // Problems first: those are what someone reviews.
+    c.env.DB.prepare(
+      `SELECT row_number AS row, outcome, errors, applied, trim(COALESCE(data ->> 'firstName', data ->> 'email', data ->> 'phone', '') || ' ' || COALESCE(data ->> 'lastName', data ->> 'startAt', '')) AS label
+       FROM import_rows WHERE tenant_id = ? AND import_id = ? ORDER BY CASE outcome WHEN 'invalid' THEN 0 WHEN 'duplicate' THEN 1 ELSE 2 END, row_number LIMIT 200`,
+    ).bind(t, id),
+  ])
+  const h = head!.results[0] as { counts: string }
+  return c.json({
+    import: { ...h, counts: JSON.parse(h.counts) as unknown },
+    rows: (rows!.results as { errors: string }[]).map((r) => ({ ...r, errors: JSON.parse(r.errors) as unknown })),
+  })
+})
+
+customers.post('/imports/:id/commit', allow('customers.import'), async (c) => {
+  const { duplicateStrategy } = await readBody(c, importCommitSchema)
+  await commitImport(c.env, c.get('tenant'), c.get('user').id, c.req.param('id'), duplicateStrategy)
+  return c.json({ ok: true })
+})
+
+customers.post('/imports/:id/rollback', allow('customers.import'), async (c) =>
+  c.json(await rollbackImport(c.env, c.get('tenant'), c.get('user').id, c.req.param('id'))),
+)
+
+// --- One customer ---
+
+customers.get('/:id', allow('customers.read'), async (c) => {
+  const t = c.get('tenant')
+  const id = c.req.param('id')
+  const row = await getCustomer(c.env, t.id, id)
+  const [appointments, consents, events, messages, feedback] = await c.env.DB.batch([
+    c.env.DB.prepare(
+      `SELECT a.id, a.start_at AS startAt, a.status, a.source, a.service_id AS serviceId, a.staff_id AS staffId, s.name AS serviceName, m.name AS staffName FROM appointments a
+       LEFT JOIN services s ON s.tenant_id = a.tenant_id AND s.id = a.service_id LEFT JOIN staff_members m ON m.tenant_id = a.tenant_id AND m.id = a.staff_id
+       WHERE a.tenant_id = ? AND a.customer_id = ? ORDER BY a.start_at DESC LIMIT 200`,
+    ).bind(t.id, id),
+    c.env.DB.prepare('SELECT channel, purpose, status, updated_at AS updatedAt FROM consents WHERE tenant_id = ? AND customer_id = ?').bind(t.id, id),
+    c.env.DB.prepare('SELECT channel, purpose, action, source, evidence, created_at AS createdAt FROM consent_events WHERE tenant_id = ? AND customer_id = ? ORDER BY created_at DESC LIMIT 50').bind(t.id, id),
+    c.env.DB.prepare('SELECT id, kind, channel, status, reason, subject, created_at AS createdAt FROM messages WHERE tenant_id = ? AND customer_id = ? ORDER BY created_at DESC LIMIT 50').bind(t.id, id),
+    c.env.DB.prepare('SELECT rating, comment, created_at AS createdAt FROM feedback WHERE tenant_id = ? AND customer_id = ? ORDER BY created_at DESC').bind(t.id, id),
+  ])
+  const [snapshot] = await loadSnapshots(c.env, t, new Date(), [id])
+  return c.json({
+    customer: { ...snapshot, notes: row.notes, source: row.source, updatedAt: row.updated_at },
+    appointments: appointments!.results,
+    consents: consents!.results,
+    consentEvents: events!.results,
+    messages: messages!.results,
+    feedback: feedback!.results,
+  })
+})
+
+customers.put('/:id', allow('customers.write'), async (c) => {
+  const body = await readBody(c, customerSchema)
+  const t = c.get('tenant')
+  const before = await getCustomer(c.env, t.id, c.req.param('id'))
+  const contact = parseContact(body, t.country)
+  await assertInTenant(c.env, t.id, 'staff_members', body.preferredStaffId)
+  if (!body.allowDuplicate) {
+    const duplicates = await findDuplicates(c.env, t.id, contact, before.id)
+    if (duplicates.length) throw new ApiError(409, 'duplicate_customer', { duplicates })
+  }
+  await c.env.DB.batch([
+    ...(await updateCustomerStatements(c.env, t.id, before, { ...body, ...contact }, c.get('user').id)),
+    ...tagStatements(c.env, t.id, before.id, body.tags),
+    auditStatement(c.env.DB, { tenantId: t.id, actorId: c.get('user').id, action: 'customer.updated', targetType: 'customer', targetId: before.id }),
+  ])
+  return c.json({ ok: true })
+})
+
+customers.delete('/:id', allow('customers.delete'), async (c) => {
+  await eraseCustomer(c.env, c.get('tenant'), c.req.param('id'), { id: c.get('user').id, type: 'user', reason: 'request' })
+  return c.json({ ok: true })
+})
+
+customers.get('/:id/export', allow('customers.export'), async (c) => {
+  const t = c.get('tenant').id
+  const id = c.req.param('id')
+  const data = await exportCustomer(c.env, t, id)
+  await auditStatement(c.env.DB, { tenantId: t, actorId: c.get('user').id, action: 'customer.data_exported', targetType: 'customer', targetId: id }).run()
+  c.header('Content-Disposition', 'attachment; filename="customer-data.json"')
+  return c.json(data)
+})
+
+customers.post('/:id/consents', allow('consent.write'), async (c) => {
+  const body = await readBody(c, consentChangeSchema)
+  const t = c.get('tenant').id
+  const customer = await getCustomer(c.env, t, c.req.param('id'))
+  if (body.action === 'granted' && !(body.channel === 'email' ? customer.email : customer.phone)) throw new ApiError(409, 'no_address_for_channel')
+  await c.env.DB.batch([
+    ...(await consentStatements(c.env, { tenantId: t, customerId: customer.id, contact: customer, source: 'staff', actorId: c.get('user').id, ...body })),
+    auditStatement(c.env.DB, {
+      tenantId: t,
+      actorId: c.get('user').id,
+      action: `consent.${body.action}`,
+      targetType: 'customer',
+      targetId: customer.id,
+      metadata: { channel: body.channel, purpose: body.purpose },
+    }),
+  ])
+  return c.json({ ok: true })
+})
+
+const checkCompleted = (a: { startAt: string; status: string }) => {
+  if (a.status === 'completed' && a.startAt > new Date().toISOString()) {
+    throw new ApiError(422, 'validation_failed', [{ path: 'startAt', code: 'completed_in_future' }])
+  }
+}
+
+customers.post('/:id/appointments', allow('visits.write'), async (c) => {
+  const a = await readBody(c, appointmentSchema)
+  checkCompleted(a)
+  const t = c.get('tenant').id
+  const customer = await getCustomer(c.env, t, c.req.param('id'))
+  await assertInTenant(c.env, t, 'services', a.serviceId)
+  await assertInTenant(c.env, t, 'staff_members', a.staffId)
+  const id = newId()
+  const at = new Date().toISOString()
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT INTO appointments (id, tenant_id, customer_id, service_id, staff_id, start_at, status, source, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'manual', ?, ?)`,
+    ).bind(id, t, customer.id, a.serviceId, a.staffId, a.startAt, a.status, at, at),
+    auditStatement(c.env.DB, { tenantId: t, actorId: c.get('user').id, action: 'appointment.created', targetType: 'appointment', targetId: id, metadata: { status: a.status } }),
+  ])
+  return c.json({ id }, 201)
+})
+
+customers.put('/:id/appointments/:appointmentId', allow('visits.write'), async (c) => {
+  const a = await readBody(c, appointmentSchema)
+  checkCompleted(a)
+  const t = c.get('tenant').id
+  const id = c.req.param('appointmentId')
+  await assertInTenant(c.env, t, 'services', a.serviceId)
+  await assertInTenant(c.env, t, 'staff_members', a.staffId)
+  const r = await c.env.DB.prepare(
+    'UPDATE appointments SET service_id = ?, staff_id = ?, start_at = ?, status = ?, updated_at = ? WHERE tenant_id = ? AND customer_id = ? AND id = ?',
+  )
+    .bind(a.serviceId, a.staffId, a.startAt, a.status, new Date().toISOString(), t, c.req.param('id'), id)
+    .run()
+  if (r.meta.changes === 0) throw notFound()
+  await auditStatement(c.env.DB, { tenantId: t, actorId: c.get('user').id, action: 'appointment.updated', targetType: 'appointment', targetId: id, metadata: { status: a.status } }).run()
+  return c.json({ ok: true })
+})

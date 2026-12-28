@@ -1,0 +1,183 @@
+import { env, exports } from 'cloudflare:workers'
+import { expect } from 'vitest'
+import type { Role } from '../../src/shared/constants'
+import { segmentRulesSchema } from '../../src/shared/domain/segments'
+import { settingsSchema } from '../../src/shared/settings'
+import { loadModules, loadTenant } from '../../src/worker/lib/auth'
+import type { MessageProvider } from '../../src/worker/providers/message-provider'
+import { MockMessageProvider } from '../../src/worker/providers/mock-message-provider'
+import { planCare } from '../../src/worker/services/care'
+import { processTenant, type RunSummary } from '../../src/worker/services/delivery'
+
+export const ORIGIN = 'http://localhost'
+export const DAY = 86_400_000
+export const PASSWORD = 'correct-horse-battery'
+export const daysFromNow = (n: number): string => new Date(Date.now() + n * DAY).toISOString()
+
+let ip = 0
+let seq = 0
+export const unique = (): string => `${Date.now().toString(36)}${++seq}`
+
+export interface Reply {
+  status: number
+  // Test assertions read arbitrary response shapes.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  body: any
+  headers: Headers
+}
+
+export class Client {
+  cookie = ''
+  csrf = ''
+  /** Each client gets its own address, so rate limits of one test do not leak into another. */
+  readonly address = `10.0.${Math.floor(++ip / 250)}.${ip % 250}`
+
+  async request(method: string, path: string, body?: unknown, headers: Record<string, string | null> = {}): Promise<Reply> {
+    const h = new Headers({ 'cf-connecting-ip': this.address })
+    if (this.cookie) h.set('cookie', this.cookie)
+    if (method !== 'GET') {
+      h.set('origin', ORIGIN)
+      if (this.csrf) h.set('x-csrf-token', this.csrf)
+      if (body !== undefined) h.set('content-type', 'application/json')
+    }
+    for (const [k, v] of Object.entries(headers)) {
+      if (v === null) h.delete(k)
+      else h.set(k, v)
+    }
+    const res = await exports.default.fetch(
+      new Request(`${ORIGIN}/api${path}`, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) }),
+    )
+    const set = res.headers.get('set-cookie')
+    if (set) this.cookie = set.split(';')[0]!
+    const text = await res.text()
+    let parsed: unknown = text
+    try {
+      parsed = JSON.parse(text)
+    } catch {
+      // CSV and other plain bodies stay text.
+    }
+    return { status: res.status, body: parsed, headers: res.headers }
+  }
+  get = (path: string) => this.request('GET', path)
+  post = (path: string, body: unknown = {}) => this.request('POST', path, body)
+  put = (path: string, body: unknown) => this.request('PUT', path, body)
+  delete = (path: string) => this.request('DELETE', path)
+
+  /** For arrange steps: fails loudly when the request does. */
+  async ok(method: string, path: string, body?: unknown): Promise<Reply['body']> {
+    const r = await this.request(method, path, body)
+    if (r.status >= 300) throw new Error(`${method} ${path} → ${r.status} ${JSON.stringify(r.body)}`)
+    return r.body
+  }
+  async loadCsrf(): Promise<this> {
+    this.csrf = (await this.ok('GET', '/auth/me')).csrfToken
+    return this
+  }
+}
+
+export interface Business {
+  owner: Client
+  id: string
+}
+
+export async function createBusiness(name = 'Test Salon'): Promise<Business> {
+  const owner = new Client()
+  await owner.ok('POST', '/auth/signup', {
+    userName: 'Olivia Owner',
+    email: `owner.${unique()}@example.com`,
+    password: PASSWORD,
+    language: 'en',
+    business: { name, businessType: 'salon', country: 'NL', timezone: 'Europe/Amsterdam', defaultLanguage: 'en' },
+  })
+  await owner.loadCsrf()
+  const id = (await owner.ok('GET', '/auth/me')).business.id as string
+  // Quiet hours depend on the wall clock; tests about them switch them on themselves.
+  await updateSettings(id, (s) => (s.messaging.quietHoursEnabled = false))
+  return { owner, id }
+}
+
+export async function updateSettings(tenantId: string, change: (s: ReturnType<typeof settingsSchema.parse>) => void): Promise<void> {
+  const row = await env.DB.prepare('SELECT settings FROM tenants WHERE id = ?').bind(tenantId).first<{ settings: string }>()
+  const settings = settingsSchema.parse(JSON.parse(row!.settings))
+  change(settings)
+  await env.DB.prepare('UPDATE tenants SET settings = ? WHERE id = ?').bind(JSON.stringify(settings), tenantId).run()
+}
+
+export async function addMember(b: Business, role: Role): Promise<Client> {
+  const { url } = await b.owner.ok('POST', '/business/team/invitations', { email: `${role}.${unique()}@example.com`, role })
+  const client = new Client()
+  await client.ok('POST', '/auth/invitations/accept', { token: url.split('/invite/')[1], name: `Test ${role}`, password: PASSWORD })
+  return client.loadCsrf()
+}
+
+/** The preset "Haircut" service with its 42-day interval. */
+export async function serviceId(b: Business): Promise<string> {
+  const { services } = await b.owner.ok('GET', '/business/catalog')
+  return services.find((s: { name: string }) => s.name === 'Haircut').id
+}
+
+interface CustomerOptions {
+  firstName?: string
+  email?: string
+  phone?: string
+  /** Completed visits, in days before now. */
+  visits?: number[]
+  /** Booking, in days from now. */
+  booking?: number
+  consent?: boolean
+  tags?: string[]
+  language?: string
+}
+
+export async function createCustomer(b: Business, o: CustomerOptions = {}): Promise<{ id: string; email: string }> {
+  const email = o.email ?? `c.${unique()}@example.com`
+  const { id } = await b.owner.ok('POST', '/customers', { firstName: o.firstName ?? 'Casey', email, phone: o.phone ?? '', tags: o.tags ?? [], language: o.language ?? null })
+  const service = o.visits?.length || o.booking ? await serviceId(b) : null
+  for (const v of o.visits ?? []) await b.owner.ok('POST', `/customers/${id}/appointments`, { serviceId: service, startAt: daysFromNow(-v), status: 'completed' })
+  if (o.booking) await b.owner.ok('POST', `/customers/${id}/appointments`, { serviceId: service, startAt: daysFromNow(o.booking), status: 'booked' })
+  if (o.consent !== false) await grant(b, id)
+  return { id, email }
+}
+
+export const grant = (b: Business, id: string, channel = 'email', purpose = 'marketing') =>
+  b.owner.ok('POST', `/customers/${id}/consents`, { channel, purpose, action: 'granted', evidence: 'Signed form at the desk' })
+
+export const content = { en: { subject: 'Hello', body: 'Hi {{first_name}}, see you at {{business_name}}' } }
+export const rules = (r: Partial<ReturnType<typeof segmentRulesSchema.parse>> = {}) => segmentRulesSchema.parse(r)
+
+export async function createCampaign(b: Business, r = rules(), scheduledAt: string | null = null): Promise<string> {
+  return (await b.owner.ok('POST', '/campaigns', { name: 'Spring', channel: 'email', rules: r, content, scheduledAt })).id
+}
+export async function approvedCampaign(b: Business, r = rules(), scheduledAt: string | null = null): Promise<string> {
+  const id = await createCampaign(b, r, scheduledAt)
+  await b.owner.ok('POST', `/campaigns/${id}/submit`, {})
+  await b.owner.ok('POST', `/campaigns/${id}/approve`, {})
+  return id
+}
+
+export async function run(b: Business, at = new Date(), provider: MessageProvider = new MockMessageProvider(env.DB)): Promise<RunSummary> {
+  const tenant = (await loadTenant(env, b.id))!
+  return processTenant(env, tenant, await loadModules(env, b.id), provider, at)
+}
+export async function plan(b: Business, at = new Date()): Promise<void> {
+  await planCare(env, (await loadTenant(env, b.id))!, at, true)
+}
+
+export interface MessageRecord {
+  id: string
+  status: string
+  reason: string | null
+  attempts: number
+  body: string | null
+  kind: string
+  customer_id: string
+  next_attempt_at: string
+}
+export const messages = async (b: Business): Promise<MessageRecord[]> =>
+  (await env.DB.prepare('SELECT * FROM messages WHERE tenant_id = ? ORDER BY created_at, id').bind(b.id).all<MessageRecord>()).results
+export const deliveries = async (b: Business): Promise<number> =>
+  (await env.DB.prepare('SELECT COUNT(*) AS n FROM mock_deliveries WHERE tenant_id = ?').bind(b.id).first<number>('n')) ?? 0
+
+export const expectCode = (r: Reply, status: number, code: string): void => {
+  expect({ status: r.status, code: r.body?.error?.code }).toEqual({ status, code })
+}
