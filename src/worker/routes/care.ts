@@ -1,21 +1,23 @@
 import { Hono } from 'hono'
-import { careRuleSchema } from '../../shared/schemas'
-import { CARE_PURPOSE } from '../../shared/constants'
+import { careRuleSchema, feedbackFollowUpSchema } from '../../shared/schemas'
+import { contentSchema } from '../../shared/domain/templates'
+import { CARE_PURPOSE, DAY_MS } from '../../shared/constants'
 import type { AppContext, Env } from '../env'
 import { auditStatement } from '../lib/audit'
 import { allow, requireModule } from '../lib/auth'
 import { newId } from '../lib/crypto'
 import { ApiError, notFound } from '../lib/errors'
 import { readBody } from '../lib/util'
-import { dueForRebook, type CareRuleRow } from '../services/care'
+import { birthdaysToday, CARE_COLUMNS, matchingReturn, storedKind, type CareRuleRow } from '../services/care'
 import { assertInTenant } from '../services/customers'
+import { assertLinksWork } from '../services/links'
 import { loadSnapshots } from '../services/snapshots'
 
 export const care = new Hono<AppContext>()
 care.use(requireModule('care'))
 
 const getRule = async (env: Env, tenantId: string, id: string): Promise<CareRuleRow> => {
-  const row = await env.DB.prepare('SELECT * FROM care_rules WHERE tenant_id = ? AND id = ?').bind(tenantId, id).first<CareRuleRow>()
+  const row = await env.DB.prepare(`SELECT ${CARE_COLUMNS} FROM care_rules WHERE tenant_id = ? AND id = ?`).bind(tenantId, id).first<CareRuleRow>()
   if (!row) throw notFound()
   return row
 }
@@ -27,7 +29,7 @@ const cancelQueued = (env: Env, tenantId: string, ruleId: string) =>
   ).bind(new Date().toISOString(), tenantId, ruleId)
 
 care.get('/rules', allow('care.read'), async (c) => {
-  const { results } = await c.env.DB.prepare('SELECT * FROM care_rules WHERE tenant_id = ? ORDER BY created_at, kind').bind(c.get('tenant').id).all<CareRuleRow>()
+  const { results } = await c.env.DB.prepare(`SELECT ${CARE_COLUMNS} FROM care_rules WHERE tenant_id = ? ORDER BY created_at, kind`).bind(c.get('tenant').id).all<CareRuleRow>()
   return c.json({
     rules: results.map((r) => ({
       id: r.id,
@@ -47,9 +49,10 @@ care.post('/rules', allow('care.write'), async (c) => {
   const t = c.get('tenant').id
   await assertInTenant(c.env, t, 'services', b.serviceId)
   const id = newId()
+  const stored = storedKind(b.kind)
   const at = new Date().toISOString()
-  await c.env.DB.prepare('INSERT INTO care_rules (id, tenant_id, kind, service_id, channel, offset_hours, content, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(id, t, b.kind, b.serviceId, b.channel, b.offsetHours, JSON.stringify(b.content), at, at)
+  await c.env.DB.prepare('INSERT INTO care_rules (id, tenant_id, kind, variant, service_id, channel, offset_hours, content, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(id, t, stored.kind, stored.variant, b.serviceId, b.channel, b.offsetHours, JSON.stringify(b.content), at, at)
     .run()
   return c.json({ id }, 201)
 })
@@ -62,24 +65,30 @@ care.put('/rules/:id', allow('care.write'), async (c) => {
   await assertInTenant(c.env, t, 'services', b.serviceId)
   await c.env.DB.batch([
     c.env.DB.prepare(
-      'UPDATE care_rules SET kind = ?, service_id = ?, channel = ?, offset_hours = ?, content = ?, enabled = 0, enabled_at = NULL, enabled_by = NULL, updated_at = ? WHERE tenant_id = ? AND id = ?',
-    ).bind(b.kind, b.serviceId, b.channel, b.offsetHours, JSON.stringify(b.content), new Date().toISOString(), t, rule.id),
+      'UPDATE care_rules SET kind = ?, variant = ?, service_id = ?, channel = ?, offset_hours = ?, content = ?, enabled = 0, enabled_at = NULL, enabled_by = NULL, updated_at = ? WHERE tenant_id = ? AND id = ?',
+    ).bind(storedKind(b.kind).kind, storedKind(b.kind).variant, b.serviceId, b.channel, b.offsetHours, JSON.stringify(b.content), new Date().toISOString(), t, rule.id),
     cancelQueued(c.env, t, rule.id),
     auditStatement(c.env.DB, { tenantId: t, actorId: c.get('user').id, action: 'care_rule.updated', targetType: 'care_rule', targetId: rule.id }),
   ])
   return c.json({ ok: true })
 })
 
-/** Shown before enabling a rebooking reminder, the one rule that can match many people at once. */
+/** Shown before enabling a rule that can match many people at once. */
 care.get('/rules/:id/preview', allow('care.read'), async (c) => {
   const rule = await getRule(c.env, c.get('tenant').id, c.req.param('id'))
-  if (rule.kind !== 'rebook_reminder') return c.json({ matchingNow: null })
-  return c.json({ matchingNow: dueForRebook(await loadSnapshots(c.env, c.get('tenant'), new Date()), rule.service_id).length })
+  const t = c.get('tenant')
+  if (rule.kind === 'birthday') {
+    const n = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM customers WHERE tenant_id = ? AND birthday IN (SELECT value FROM json_each(?))').bind(t.id, JSON.stringify(birthdaysToday(new Date(), t.timezone).days)).first<number>('n')
+    return c.json({ matchingNow: n })
+  }
+  if (rule.kind !== 'rebook_reminder' && rule.kind !== 'win_back') return c.json({ matchingNow: null })
+  return c.json({ matchingNow: matchingReturn(await loadSnapshots(c.env, t, new Date()), rule.kind, rule.service_id).length })
 })
 
 care.post('/rules/:id/enable', allow('care.approve'), async (c) => {
   const t = c.get('tenant').id
   const rule = await getRule(c.env, t, c.req.param('id'))
+  await assertLinksWork(c.env, c.get('tenant'), c.get('modules'), contentSchema.parse(JSON.parse(rule.content)))
   const at = new Date().toISOString()
   await c.env.DB.batch([
     c.env.DB.prepare('UPDATE care_rules SET enabled = 1, enabled_at = ?, enabled_by = ?, updated_at = ? WHERE tenant_id = ? AND id = ? AND enabled = 0').bind(at, c.get('user').id, at, t, rule.id),
@@ -114,18 +123,30 @@ care.delete('/rules/:id', allow('care.write'), async (c) => {
 
 // --- Private feedback ---
 
+/** The people who can follow up, the open cases first, and how the last 90 days were rated. */
 care.get('/feedback', requireModule('feedback'), allow('feedback.manage'), async (c) => {
-  const { results } = await c.env.DB.prepare(
-    `SELECT f.id, f.rating, f.comment, f.handled_at AS handledAt, f.created_at AS createdAt, f.customer_id AS customerId, trim(c.first_name || ' ' || c.last_name) AS customerName
-     FROM feedback f JOIN customers c ON c.tenant_id = f.tenant_id AND c.id = f.customer_id WHERE f.tenant_id = ? ORDER BY f.handled_at IS NOT NULL, f.rating, f.created_at DESC LIMIT 100`,
-  )
-    .bind(c.get('tenant').id)
-    .all()
-  return c.json({ feedback: results })
+  const t = c.get('tenant').id
+  const [list, ratings, team] = await c.env.DB.batch([
+    c.env.DB.prepare(
+      `SELECT f.id, f.rating, f.comment, f.note, f.handled_at AS handledAt, f.created_at AS createdAt, f.customer_id AS customerId, trim(c.first_name || ' ' || c.last_name) AS customerName, m.user_id AS assignedTo
+       FROM feedback f JOIN customers c ON c.tenant_id = f.tenant_id AND c.id = f.customer_id LEFT JOIN memberships m ON m.tenant_id = f.tenant_id AND m.user_id = f.assigned_to AND m.role <> 'staff'
+       WHERE f.tenant_id = ? ORDER BY f.handled_at IS NOT NULL, f.rating, f.created_at DESC LIMIT 100`,
+    ).bind(t),
+    c.env.DB.prepare('SELECT rating, COUNT(*) AS n FROM feedback WHERE tenant_id = ? AND created_at > ? GROUP BY rating').bind(t, new Date(Date.now() - 90 * DAY_MS).toISOString()),
+    c.env.DB.prepare(`SELECT u.id, u.name FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.tenant_id = ? AND m.role <> 'staff' ORDER BY u.name`).bind(t),
+  ])
+  return c.json({ feedback: list!.results, ratings: ratings!.results, team: team!.results, days: 90 })
 })
 
-care.post('/feedback/:id/handled', allow('feedback.manage'), async (c) => {
-  const r = await c.env.DB.prepare('UPDATE feedback SET handled_at = COALESCE(handled_at, ?) WHERE tenant_id = ? AND id = ?').bind(new Date().toISOString(), c.get('tenant').id, c.req.param('id')).run()
+care.put('/feedback/:id', requireModule('feedback'), allow('feedback.manage'), async (c) => {
+  const b = await readBody(c, feedbackFollowUpSchema)
+  const t = c.get('tenant').id
+  if (b.assignedTo && !(await c.env.DB.prepare(`SELECT 1 FROM memberships WHERE tenant_id = ? AND user_id = ? AND role <> 'staff'`).bind(t, b.assignedTo).first())) {
+    throw new ApiError(422, 'validation_failed', [{ path: 'assignedTo', code: 'not_found' }])
+  }
+  const r = await c.env.DB.prepare('UPDATE feedback SET assigned_to = ?, note = ?, handled_at = CASE WHEN ? = 1 THEN COALESCE(handled_at, ?) END WHERE tenant_id = ? AND id = ?')
+    .bind(b.assignedTo, b.note, b.handled ? 1 : 0, new Date().toISOString(), t, c.req.param('id'))
+    .run()
   if (r.meta.changes === 0) throw notFound()
   return c.json({ ok: true })
 })

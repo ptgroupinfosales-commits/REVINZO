@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
-import { APPOINTMENT_STATUSES, CHANNELS, LANGUAGES, PURPOSES, type AppointmentStatus, type Channel, type Purpose } from '../../shared/constants'
+import { APPOINTMENT_STATUSES, CHANNELS, LANGUAGES, LOCALES, PURPOSES, type AppointmentStatus, type Channel, type Purpose } from '../../shared/constants'
 import { parseDateTime } from '../../shared/domain/datetime'
 import type { CustomerInput } from '../../shared/schemas'
+import { CustomerLoyalty } from '../components/CustomerLoyalty'
 import { Explanation, MessageStatus, StatusBadge } from '../components/shared'
 import { Badge, Button, ButtonLink, Card, Confirm, Dialog, Empty, ErrorNotice, Load, Notice, PageHead, SelectField, TextArea, TextField } from '../components/ui'
 import { api, type ApiFailure } from '../lib/api'
@@ -216,8 +217,10 @@ function DuplicateCard({ group, onMerged }: { group: DuplicateGroup; onMerged: (
   )
 }
 
+const MONTHS = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0'))
+
 function CustomerForm({ initial, busy, error, onSubmit }: { initial?: CustomerDetail['customer']; busy: boolean; error: ApiFailure | null; onSubmit: (c: CustomerInput) => void }) {
-  const { t } = useI18n()
+  const { t, language } = useI18n()
   const catalog = useApi<Catalog>('/business/catalog')
   const [last, setLast] = useState<CustomerInput | null>(null)
   const duplicates = error?.code === 'duplicate_customer' ? ((error.details as { duplicates: { id: string; name: string }[] }).duplicates ?? []) : null
@@ -231,6 +234,7 @@ function CustomerForm({ initial, busy, error, onSubmit }: { initial?: CustomerDe
       phone: f.phone,
       language: (f.language || null) as CustomerInput['language'],
       preferredStaffId: f.staff || null,
+      birthday: f.birthMonth && f.birthDay ? `${f.birthMonth}-${f.birthDay.padStart(2, '0')}` : null,
       notes: f.notes,
       tags: f.tags!.split(',').map((x) => x.trim()).filter(Boolean),
     }
@@ -268,6 +272,21 @@ function CustomerForm({ initial, busy, error, onSubmit }: { initial?: CustomerDe
             ))}
         </SelectField>
       </div>
+      <fieldset>
+        <legend>{t('field.birthday')}</legend>
+        <div className="birthday">
+          <TextField label={t('field.day')} name="birthDay" type="number" min={1} max={31} defaultValue={initial?.birthday ? Number(initial.birthday.slice(3)) : ''} error={error?.fields.birthday} />
+          <SelectField label={t('field.month')} name="birthMonth" defaultValue={initial?.birthday?.slice(0, 2) ?? ''}>
+            <option value="">{t('common.none')}</option>
+            {MONTHS.map((m) => (
+              <option key={m} value={m}>
+                {new Intl.DateTimeFormat(LOCALES[language], { month: 'long', timeZone: 'UTC' }).format(new Date(`2024-${m}-15T00:00:00Z`))}
+              </option>
+            ))}
+          </SelectField>
+        </div>
+        <p className="hint">{t('customers.birthdayHint')}</p>
+      </fieldset>
       <TextField label={t('field.tags')} name="tags" defaultValue={initial?.tags.join(', ')} hint={t('customers.tagsHint')} />
       <TextArea label={t('field.notes')} name="notes" defaultValue={initial?.notes} maxLength={2000} hint={t('customers.notesHint')} />
       {duplicates ? (
@@ -351,8 +370,8 @@ type Appointment = CustomerDetail['appointments'][number]
 
 export function CustomerPage() {
   const { id = '' } = useParams()
-  const { t, tx, date, dateTime } = useI18n()
-  const { business, can } = useBusiness()
+  const { t, tx, date, dateTime, language } = useI18n()
+  const { business, can, has } = useBusiness()
   const navigate = useNavigate()
   const detail = useApi<CustomerDetail>(`/customers/${id}`)
   const catalog = useApi<Catalog>('/business/catalog')
@@ -427,6 +446,7 @@ export function CustomerPage() {
                 </Card>
               </div>
               <div className="stack-lg">
+                {has('loyalty') && <CustomerLoyalty key={c.id} customerId={id} />}
                 <Card title={t('customers.details')}>
                   <dl className="facts">
                     <div>
@@ -445,6 +465,12 @@ export function CustomerPage() {
                       <dt>{t('field.preferredStaff')}</dt>
                       <dd>{catalog.data?.staff.find((s) => s.id === c.preferredStaffId)?.name ?? '–'}</dd>
                     </div>
+                    {c.birthday && (
+                      <div>
+                        <dt>{t('field.birthday')}</dt>
+                        <dd>{new Intl.DateTimeFormat(LOCALES[language], { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`2024-${c.birthday}T00:00:00Z`))}</dd>
+                      </div>
+                    )}
                     {c.tags.length > 0 && (
                       <div>
                         <dt>{t('field.tags')}</dt>

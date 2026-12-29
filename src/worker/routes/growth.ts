@@ -8,6 +8,7 @@ import { allow, requireModule } from '../lib/auth'
 import { newId } from '../lib/crypto'
 import { notFound } from '../lib/errors'
 import { readBody } from '../lib/util'
+import { loadCustomersFor } from '../services/audience'
 import { loadFreshness, loadSnapshots } from '../services/snapshots'
 
 export const growth = new Hono<AppContext>()
@@ -21,7 +22,7 @@ growth.get('/overview', async (c) => {
   const now = new Date()
   const ago = (days: number) => new Date(now.getTime() - days * DAY_MS).toISOString()
   // Includes visits of erased customers: they really took place.
-  const [weeks, totals, checkins, unresolved, feedback] = await c.env.DB.batch([
+  const [weeks, totals, checkins, unresolved, feedback, setup] = await c.env.DB.batch([
     c.env.DB.prepare(
       `SELECT CAST((julianday(?2) - julianday(start_at)) / 7 AS INTEGER) AS weeksAgo, COUNT(*) AS visits
        FROM appointments WHERE tenant_id = ?1 AND status = 'completed' AND start_at <= ?2 AND start_at > ?3 GROUP BY weeksAgo`,
@@ -33,6 +34,13 @@ growth.get('/overview', async (c) => {
     c.env.DB.prepare(`SELECT COUNT(*) AS n FROM checkins WHERE tenant_id = ? AND status = 'pending'`).bind(t.id),
     c.env.DB.prepare(`SELECT COUNT(*) AS n FROM appointments WHERE tenant_id = ? AND status = 'booked' AND start_at < ? AND start_at > ?`).bind(t.id, now.toISOString(), ago(14)),
     c.env.DB.prepare(`SELECT COUNT(*) AS n FROM feedback WHERE tenant_id = ? AND rating <= 3 AND handled_at IS NULL`).bind(t.id),
+    c.env.DB.prepare(
+      `SELECT EXISTS (SELECT 1 FROM appointments WHERE tenant_id = ?1 AND status = 'completed') AS visits,
+         EXISTS (SELECT 1 FROM consents WHERE tenant_id = ?1 AND purpose = 'marketing' AND status = 'granted') AS consent,
+         EXISTS (SELECT 1 FROM care_rules WHERE tenant_id = ?1 AND enabled = 1) AS care,
+         EXISTS (SELECT 1 FROM campaigns WHERE tenant_id = ?1 AND approved_at IS NOT NULL) AS campaign,
+         EXISTS (SELECT 1 FROM loyalty_programs WHERE tenant_id = ?1 AND active = 1) AS loyalty`,
+    ).bind(t.id),
   ])
   const n = (r: D1Result | undefined) => (r!.results[0] as { n: number }).n
   const visits = totals!.results[0] as { current: number; previous: number }
@@ -73,6 +81,8 @@ growth.get('/overview', async (c) => {
       const weeksAgo = WEEKS - 1 - i
       return { from: ago((weeksAgo + 1) * 7), to: ago(weeksAgo * 7), visits: byWeek.get(weeksAgo) ?? 0 }
     }),
+    /** What a new business still has to set up, so the first page can lead the way. */
+    setup: { ...Object.fromEntries(Object.entries(setup!.results[0] as Record<string, number>).map(([k, v]) => [k, v === 1])), booking: t.settings.contact.bookingUrl !== '' },
     todo: { pendingCheckins: n(checkins), unresolvedBookings: n(unresolved), openComplaints: n(feedback) },
   })
 })
@@ -108,10 +118,10 @@ growth.get('/segments', async (c) => {
   const t = c.get('tenant')
   const now = new Date()
   const { results } = await c.env.DB.prepare('SELECT id, name, rules FROM segments WHERE tenant_id = ? ORDER BY name').bind(t.id).all<{ id: string; name: string; rules: string }>()
-  const snapshots = results.length ? await loadSnapshots(c.env, t, now) : []
+  const segments = results.map((r) => ({ ...r, rules: segmentSchema.shape.rules.parse(JSON.parse(r.rules)) }))
+  const snapshots = results.length ? await loadCustomersFor(c.env, t, segments.map((s) => s.rules), now) : []
   return c.json({
-    segments: results.map((r) => {
-      const rules = segmentSchema.shape.rules.parse(JSON.parse(r.rules))
+    segments: segments.map(({ rules, ...r }) => {
       return { id: r.id, name: r.name, rules, count: snapshots.filter((s) => matchesSegment(s, rules, now)).length }
     }),
   })

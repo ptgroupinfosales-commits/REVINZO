@@ -10,6 +10,8 @@ import { randomToken, signToken } from '../lib/crypto'
 import { log } from '../lib/log'
 import type { MessageProvider } from '../providers/message-provider'
 import { addressFor, addressHash, addressMark, contactBlock, loadConsentState, type ConsentState } from './consent'
+import { birthdaysToday, RETURN_STATUS } from './care'
+import { cardUrl } from './loyalty'
 import { loadFreshness, loadSnapshots } from './snapshots'
 
 const LEASE_MS = 2 * 60_000
@@ -72,6 +74,8 @@ export async function renderMessage(
           new Date(extra.startAt),
         )
       : '',
+    card_link: usesVariable(text.body, 'card_link') ? await cardUrl(env, tenant, customer.id) : '',
+    review_link: tenant.settings.contact.reviewUrl,
     feedback_link: extra.appointmentId
       ? `${env.PUBLIC_ORIGIN}/f/${await signToken(env.APP_SECRET, 'feedback', [tenant.id, extra.appointmentId])}`
       : '',
@@ -100,7 +104,7 @@ type AppointmentSource = { id: string; status: string; start_at: string; custome
 async function loadBatch(env: Env, tenant: Tenant, batch: MessageRow[], now: Date) {
   const list = (key: 'customer_id' | 'campaign_id' | 'care_rule_id' | 'appointment_id') => JSON.stringify([...new Set(batch.map((m) => m[key]).filter((v) => v !== null))])
   const customerIds = [...new Set(batch.map((m) => m.customer_id))]
-  const [campaigns, rules, appointments, services, qr, frequency] = (await env.DB.batch([
+  const [campaigns, rules, appointments, services, qr, frequency, birthdays] = (await env.DB.batch([
     env.DB.prepare('SELECT id, status, rules, content, submitted_at FROM campaigns WHERE tenant_id = ? AND id IN (SELECT value FROM json_each(?))').bind(tenant.id, list('campaign_id')),
     env.DB.prepare('SELECT id, enabled, content FROM care_rules WHERE tenant_id = ? AND id IN (SELECT value FROM json_each(?))').bind(tenant.id, list('care_rule_id')),
     env.DB.prepare(
@@ -113,6 +117,7 @@ async function loadBatch(env: Env, tenant: Tenant, batch: MessageRow[], now: Dat
       `SELECT customer_id, COUNT(*) AS n FROM messages WHERE tenant_id = ? AND customer_id IN (SELECT value FROM json_each(?)) AND purpose = 'marketing'
          AND status IN ('sent','dispatching') AND dispatched_at > ? GROUP BY customer_id`,
     ).bind(tenant.id, list('customer_id'), new Date(now.getTime() - tenant.settings.messaging.marketingPeriodDays * DAY_MS).toISOString()),
+    env.DB.prepare('SELECT id FROM customers WHERE tenant_id = ? AND id IN (SELECT value FROM json_each(?)) AND birthday IN (SELECT value FROM json_each(?))').bind(tenant.id, list('customer_id'), JSON.stringify(birthdaysToday(now, tenant.timezone).days)),
   ])) as [
     D1Result<CampaignSource>,
     D1Result<RuleSource>,
@@ -120,6 +125,7 @@ async function loadBatch(env: Env, tenant: Tenant, batch: MessageRow[], now: Dat
     D1Result<{ id: string; name: string }>,
     D1Result<{ code: string }>,
     D1Result<{ customer_id: string; n: number }>,
+    D1Result<{ id: string }>,
   ]
   const byId = <T extends { id: string }>(rows: T[]) => new Map(rows.map((r) => [r.id, r]))
   const consent = new Map<Channel, ConsentState>()
@@ -133,6 +139,7 @@ async function loadBatch(env: Env, tenant: Tenant, batch: MessageRow[], now: Dat
     customers: byId(await loadSnapshots(env, tenant, now, customerIds)),
     consent,
     freshness: await loadFreshness(env, tenant, now),
+    birthdayToday: new Set(birthdays.results.map((r) => r.id)),
     /** Marketing messages in the current period; also raised for each one sent in this batch. */
     marketing: new Map(frequency.results.map((r) => [r.customer_id, r.n])),
   }
@@ -166,31 +173,34 @@ async function finalCheck(env: Env, tenant: Tenant, m: MessageRow, data: Batch, 
   if (block) return skip(block)
 
   const rules = c ? segmentRulesSchema.parse(JSON.parse(c.rules)) : null
-  const dependsOnVisits = rules ? needsFreshData(rules) : m.kind === 'pre_service' || m.kind === 'rebook_reminder'
+  const returnStatus = m.kind === 'rebook_reminder' || m.kind === 'win_back' ? RETURN_STATUS[m.kind] : null
+  const dependsOnVisits = rules ? needsFreshData(rules) : m.kind === 'pre_service' || returnStatus !== null
   if (dependsOnVisits && !isActionable(data.freshness)) {
     return { action: 'defer', reason: 'data_stale', until: new Date(now.getTime() + 6 * HOUR_MS) }
   }
   const { status, lastVisitAt } = customer.retention
-  if ((rules?.excludeBooked || m.kind === 'rebook_reminder') && (status === 'booked' || status === 'unresolved')) {
+  if ((rules?.excludeBooked || returnStatus) && (status === 'booked' || status === 'unresolved')) {
     return skip('already_booked')
   }
   // Someone who came back after the audience was approved is no longer "due" or "inactive".
-  const audienceIsLapsed = rules && (rules.retention.length > 0 || rules.lastVisitBeforeDays !== null)
+  const audienceIsLapsed = rules && (rules.retention.length > 0 || rules.lastVisitBeforeDays !== null || rules.maxVisits !== null)
   if (audienceIsLapsed && c && lastVisitAt && lastVisitAt > c.submitted_at) return skip('visited_since')
-  if (m.kind === 'rebook_reminder' && status !== 'due') return skip('no_longer_due')
+  if (returnStatus && status !== returnStatus) return skip('no_longer_due')
+  // Late congratulations, or a date that was corrected meanwhile.
+  if (m.kind === 'birthday' && !data.birthdayToday.has(m.customer_id)) return skip('expired')
 
   const until = quietUntil(now, tenant.timezone, tenant.settings.messaging)
   if (until) return { action: 'defer', reason: 'quiet_hours', until }
   if (m.purpose === 'marketing' && (data.marketing.get(m.customer_id) ?? 0) >= tenant.settings.messaging.marketingMax) return skip('frequency_limit')
 
-  const serviceName = m.kind === 'rebook_reminder' ? data.services.get(customer.retention.interval?.serviceId ?? '')?.name : (a?.service_name ?? undefined)
+  const serviceName = returnStatus ? data.services.get(customer.retention.interval?.serviceId ?? '')?.name : (a?.service_name ?? undefined)
   const message = await renderMessage(env, tenant, contentSchema.parse(JSON.parse(source)), customer, m.channel, m.purpose, {
     qrCode: data.qrCode,
     serviceName,
     startAt: a?.start_at,
     appointmentId: m.appointment_id ?? undefined,
   })
-  return { action: 'send', to: addressFor(m.channel, customer)!, message, unlessBooked: rules?.excludeBooked === true || m.kind === 'rebook_reminder' }
+  return { action: 'send', to: addressFor(m.channel, customer)!, message, unlessBooked: rules?.excludeBooked === true || returnStatus !== null }
 }
 
 /**
@@ -262,7 +272,7 @@ async function enqueueDueCampaigns(env: Env, tenantId: string, now: Date): Promi
        SELECT lower(hex(randomblob(16))), c.tenant_id, r.customer_id, c.id, 'campaign', c.channel, 'marketing',
          'campaign:' || c.id || ':' || r.customer_id, ?1, ?2, ?1, ?1
        FROM campaigns c JOIN campaign_recipients r ON r.campaign_id = c.id AND r.tenant_id = c.tenant_id
-       WHERE c.tenant_id = ?3 AND c.status = 'scheduled' AND c.scheduled_at <= ?1
+       WHERE c.tenant_id = ?3 AND c.status = 'scheduled' AND c.scheduled_at <= ?1 AND r.control = 0
        ON CONFLICT DO NOTHING`,
     ).bind(iso, new Date(now.getTime() + CAMPAIGN_TTL_MS).toISOString(), tenantId),
     env.DB.prepare(

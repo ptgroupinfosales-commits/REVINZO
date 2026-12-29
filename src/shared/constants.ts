@@ -21,8 +21,10 @@ export type AppointmentStatus = (typeof APPOINTMENT_STATUSES)[number]
 export const SYNC_MODES = ['standalone', 'csv', 'abookbeauty_mock'] as const
 export type SyncMode = (typeof SYNC_MODES)[number]
 
-export const CARE_KINDS = ['pre_service', 'post_service', 'thank_you', 'rebook_reminder', 'feedback_request'] as const
+export const CARE_KINDS = ['pre_service', 'post_service', 'thank_you', 'rebook_reminder', 'feedback_request', 'win_back', 'birthday'] as const
 export type CareKind = (typeof CARE_KINDS)[number]
+/** Chosen by looking at the customer. The others belong to one visit. */
+export const isPerCustomer = (kind: CareKind): boolean => kind === 'rebook_reminder' || kind === 'win_back' || kind === 'birthday'
 export type TemplateKind = 'campaign' | CareKind
 
 /**
@@ -35,6 +37,8 @@ export const CARE_PURPOSE: Record<CareKind, Purpose> = {
   thank_you: 'marketing',
   rebook_reminder: 'marketing',
   feedback_request: 'marketing',
+  win_back: 'marketing',
+  birthday: 'marketing',
 }
 
 /** Calling codes used to read phone numbers written in national format. */

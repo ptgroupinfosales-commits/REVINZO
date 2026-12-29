@@ -2,10 +2,8 @@ import { Hono, type Context } from 'hono'
 import { routePath } from 'hono/route'
 import { normalizeEmail } from '../../shared/domain/phone'
 import { ROLE_PERMISSIONS } from '../../shared/permissions'
-import { DEFAULT_CAMPAIGN_TEMPLATES, DEFAULT_CARE, SERVICE_PRESETS } from '../../shared/presets'
-import { acceptInviteSchema, forgotSchema, linkPasswordSchema, linkSchema, loginSchema, passwordChangeSchema, passwordSchema, pendingSignupSchema, reauthSchema, resetSchema, signupSchema, totpEnableSchema } from '../../shared/schemas'
-import { CARE_KINDS, LOCALES, type Language, type Role } from '../../shared/constants'
-import { settingsSchema } from '../../shared/settings'
+import { acceptInviteSchema, businessSchema, forgotSchema, linkPasswordSchema, linkSchema, loginSchema, passwordChangeSchema, passwordSchema, pendingSignupSchema, reauthSchema, resetSchema, signupSchema, totpEnableSchema } from '../../shared/schemas'
+import { DAY_MS, LOCALES, type Language, type Role } from '../../shared/constants'
 import { sendSystemEmail } from '../email/system-email'
 import type { AppContext, Env } from '../env'
 import { auditStatement } from '../lib/audit'
@@ -17,6 +15,7 @@ import { newRecoveryCodes, newTotpSecret, openSecret, matchTotp, recoveryHash, s
 import { limitByIp, rateLimit } from '../lib/rate-limit'
 import { readBody } from '../lib/util'
 import { ACCOUNT_COLUMNS, createLink, findLink, proveIdentity, reauthenticate, sendNotice, sendVerification, spendCode, type AccountRow } from '../services/account'
+import { createBusinessStatements } from '../services/businesses'
 import { loadFreshness } from '../services/snapshots'
 import { isSendingPaused } from '../services/delivery'
 
@@ -75,24 +74,7 @@ auth.post('/signup/confirm', async (c) => {
     db.prepare('INSERT INTO users (id, email, name, password_hash, language, email_verified_at, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?6)')
       .bind(userId, pending.email, userName, pending.password_hash, language, at),
     db.prepare('DELETE FROM pending_signups WHERE email = ?').bind(pending.email),
-    db.prepare(
-      'INSERT INTO tenants (id, name, business_type, country, timezone, default_language, settings, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    ).bind(tenantId, b.name, b.businessType, b.country, b.timezone, b.defaultLanguage, JSON.stringify(settingsSchema.parse({})), at, at),
-    db.prepare(`INSERT INTO memberships (tenant_id, user_id, role, created_at) VALUES (?, ?, 'owner', ?)`).bind(tenantId, userId, at),
-    db.prepare('INSERT INTO qr_pages (tenant_id, code, config, updated_at) VALUES (?, ?, ?, ?)').bind(tenantId, randomToken(9), '{}', at),
-    ...SERVICE_PRESETS[b.businessType][b.defaultLanguage].map(([name, days]) =>
-      db.prepare('INSERT INTO services (id, tenant_id, name, return_interval_days, created_at) VALUES (?, ?, ?, ?, ?)').bind(newId(), tenantId, name, days, at),
-    ),
-    ...DEFAULT_CAMPAIGN_TEMPLATES.map((t) =>
-      db.prepare(`INSERT INTO templates (id, tenant_id, name, kind, content, created_at, updated_at) VALUES (?, ?, ?, 'campaign', ?, ?, ?)`)
-        .bind(newId(), tenantId, t.name[b.defaultLanguage], JSON.stringify(t.content), at, at),
-    ),
-    // Care rules exist from the start but stay off until the owner enables them.
-    ...CARE_KINDS.map((kind) =>
-      db.prepare('INSERT INTO care_rules (id, tenant_id, kind, channel, offset_hours, content, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-        .bind(newId(), tenantId, kind, 'email', DEFAULT_CARE[kind].offsetHours, JSON.stringify(DEFAULT_CARE[kind].content), at, at),
-    ),
-    auditStatement(db, { tenantId, actorId: userId, action: 'business.created' }),
+    ...createBusinessStatements(c.env, tenantId, userId, b),
   ])
   await startSession(c, userId, tenantId)
   return c.json({ ok: true }, 201)
@@ -160,6 +142,44 @@ auth.get('/me', requireUser, async (c) => {
           }
         : null,
   })
+})
+
+/** One look at every business of this person. Figures only where their role may see them, and each row through their own membership. */
+auth.get('/businesses', requireUser, async (c) => {
+  const now = Date.now()
+  const ago = (days: number) => new Date(now - days * DAY_MS).toISOString()
+  const { results } = await c.env.DB.prepare(
+    `SELECT t.id, t.name, m.role, t.status, CASE WHEN m.role <> 'staff' AND t.status = 'active' THEN json_object(
+         'customers', (SELECT COUNT(*) FROM customers x WHERE x.tenant_id = t.id),
+         'visits', (SELECT COUNT(*) FROM appointments a WHERE a.tenant_id = t.id AND a.status = 'completed' AND a.start_at > ?2 AND a.start_at <= ?4),
+         'visitsPrevious', (SELECT COUNT(*) FROM appointments a WHERE a.tenant_id = t.id AND a.status = 'completed' AND a.start_at > ?3 AND a.start_at <= ?2),
+         'approvals', (SELECT COUNT(*) FROM campaigns k WHERE k.tenant_id = t.id AND k.status = 'pending_approval'),
+         'checkins', (SELECT COUNT(*) FROM checkins q WHERE q.tenant_id = t.id AND q.status = 'pending'),
+         'complaints', (SELECT COUNT(*) FROM feedback f WHERE f.tenant_id = t.id AND f.rating <= 3 AND f.handled_at IS NULL),
+         'sendingPaused', t.sending_paused) END AS figures
+     FROM memberships m JOIN tenants t ON t.id = m.tenant_id WHERE m.user_id = ?1 ORDER BY t.name LIMIT 50`,
+  )
+    .bind(c.get('user').id, ago(30), ago(60), new Date(now).toISOString())
+    .all<{ id: string; name: string; role: Role; status: string; figures: string | null }>()
+  return c.json({ periodDays: 30, businesses: results.map((r) => ({ ...r, figures: r.figures ? (JSON.parse(r.figures) as unknown) : null })) })
+})
+
+const MAX_BUSINESSES = 20
+/** Another location for someone who already owns one. Opens it right away. */
+auth.post('/businesses', requireUser, async (c) => {
+  const b = await readBody(c, businessSchema)
+  const user = c.get('user')
+  const owned = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM memberships m JOIN tenants t ON t.id = m.tenant_id WHERE m.user_id = ? AND m.role = 'owner' AND t.status = 'active'`).bind(user.id).first<number>('n')
+  if (!owned) throw new ApiError(403, 'forbidden')
+  if (!user.emailVerified) throw new ApiError(403, 'email_not_verified')
+  if (owned >= MAX_BUSINESSES) throw new ApiError(409, 'too_many_businesses')
+  await rateLimit(c, 'new-business', user.id, 5, 86_400)
+  const id = newId()
+  await c.env.DB.batch([
+    ...createBusinessStatements(c.env, id, user.id, b),
+    c.env.DB.prepare('UPDATE sessions SET tenant_id = ? WHERE token_hash = ?').bind(id, c.get('tokenHash')),
+  ])
+  return c.json({ id }, 201)
 })
 
 auth.post('/switch', requireUser, async (c) => {

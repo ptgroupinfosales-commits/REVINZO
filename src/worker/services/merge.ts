@@ -52,21 +52,28 @@ export async function mergeCustomers(env: Env, tenant: Tenant, keepId: string, o
     sql('UPDATE feedback SET customer_id = ?2 WHERE tenant_id = ?1 AND customer_id = ?3'),
     sql('UPDATE checkins SET customer_id = ?2 WHERE tenant_id = ?1 AND customer_id = ?3'),
     sql(
-      `INSERT INTO campaign_recipients (tenant_id, campaign_id, customer_id) SELECT r.tenant_id, r.campaign_id, ?2 FROM campaign_recipients r WHERE r.tenant_id = ?1 AND r.customer_id = ?3 ON CONFLICT DO NOTHING`,
+      `INSERT INTO campaign_recipients (tenant_id, campaign_id, customer_id, control) SELECT r.tenant_id, r.campaign_id, ?2, r.control FROM campaign_recipients r WHERE r.tenant_id = ?1 AND r.customer_id = ?3 ON CONFLICT DO NOTHING`,
     ),
+    sql('UPDATE loyalty_entries SET customer_id = ?2 WHERE tenant_id = ?1 AND customer_id = ?3'),
+    sql('UPDATE referral_codes SET customer_id = ?2 WHERE tenant_id = ?1 AND customer_id = ?3'),
+    // Nobody invites themselves, and each person is invited once.
+    sql('DELETE FROM referrals WHERE tenant_id = ?1 AND ((referrer_id = ?2 AND customer_id = ?3) OR (referrer_id = ?3 AND customer_id = ?2))'),
+    sql('UPDATE referrals SET referrer_id = ?2 WHERE tenant_id = ?1 AND referrer_id = ?3'),
+    sql('UPDATE OR IGNORE referrals SET customer_id = ?2 WHERE tenant_id = ?1 AND customer_id = ?3'),
     // Keeps later erasure complete: the import history then points to the profile that remains.
     sql('UPDATE import_rows SET entity_id = CASE entity_id WHEN ?3 THEN ?2 ELSE entity_id END, match_id = CASE match_id WHEN ?3 THEN ?2 ELSE match_id END WHERE tenant_id = ?1 AND ?3 IN (entity_id, match_id)'),
     sql('UPDATE customer_aliases SET customer_id = ?2 WHERE tenant_id = ?1 AND customer_id = ?3'),
     sql('INSERT INTO customer_aliases (tenant_id, old_id, customer_id) VALUES (?1, ?3, ?2)'),
     env.DB.prepare('DELETE FROM customers WHERE tenant_id = ? AND id = ?').bind(tenant.id, otherId),
     env.DB.prepare(
-      `UPDATE customers SET last_name = ?, email = ?, phone = ?, language = ?, preferred_staff_id = ?, notes = ?, external_source = ?, external_id = ?, created_at = ?, updated_at = ? WHERE tenant_id = ? AND id = ?`,
+      `UPDATE customers SET last_name = ?, email = ?, phone = ?, language = ?, preferred_staff_id = ?, birthday = ?, notes = ?, external_source = ?, external_id = ?, created_at = ?, updated_at = ? WHERE tenant_id = ? AND id = ?`,
     ).bind(
       keep.last_name || other.last_name,
       email,
       phone,
       keep.language ?? other.language,
       keep.preferred_staff_id ?? other.preferred_staff_id,
+      keep.birthday ?? other.birthday,
       notes,
       keep.external_source ?? other.external_source,
       keep.external_id ?? other.external_id,

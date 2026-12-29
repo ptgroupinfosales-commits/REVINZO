@@ -9,6 +9,7 @@ import { newId } from '../lib/crypto'
 import { ApiError, notFound } from '../lib/errors'
 import { readBody } from '../lib/util'
 import { askConsent } from '../services/consent-requests'
+import { referralStatement, referrerOf } from '../services/loyalty'
 import { findDuplicates, getCustomer, insertCustomerStatement } from '../services/customers'
 
 export const qr = new Hono<AppContext>()
@@ -39,10 +40,12 @@ interface CheckinRow {
   language: Language | null
   consents: string
   consent_text: string
+  referral_code: string | null
   created_at: string
 }
 
 qr.get('/checkins', allow('checkins.manage'), async (c) => {
+  const { referral } = c.get('modules')
   const t = c.get('tenant').id
   const { results } = await c.env.DB.prepare(`SELECT * FROM checkins WHERE tenant_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 50`).bind(t).all<CheckinRow>()
   return c.json({
@@ -57,6 +60,7 @@ qr.get('/checkins', allow('checkins.manage'), async (c) => {
         marketingChannels: JSON.parse(r.consents) as Channel[],
         createdAt: r.created_at,
         matches: await findDuplicates(c.env, t, r),
+        invitedBy: referral ? ((await referrerOf(c.env, t, r.referral_code))?.name ?? null) : null,
       })),
     ),
   })
@@ -86,6 +90,8 @@ qr.post('/checkins/:id/confirm', allow('checkins.manage'), async (c) => {
   const asked = await askConsent(c.env, {
     tenant: c.get('tenant'), customer: { id, ...contact, language: existing?.language ?? row.language }, channels, source: 'qr_checkin', evidence: `${row.consent_text} [${row.created_at}]`, actorId,
   })
+  // Only someone new can be invited; an existing customer is simply linked.
+  const referrer = existing || !c.get('modules').referral ? null : await referrerOf(c.env, t, row.referral_code)
   // status is NOT NULL, so a second, simultaneous confirmation aborts the whole transaction.
   const guard = c.env.DB.prepare(`UPDATE checkins SET status = CASE WHEN status = 'pending' THEN 'confirmed' ELSE NULL END, customer_id = ?, resolved_at = ?, resolved_by = ? WHERE tenant_id = ? AND id = ?`)
   await c.env.DB.batch([
@@ -95,6 +101,7 @@ qr.post('/checkins/:id/confirm', allow('checkins.manage'), async (c) => {
           insertCustomerStatement(c.env, t, id, { firstName: row.first_name, lastName: row.last_name, email: row.email, phone: row.phone, language: row.language, preferredStaffId: null, notes: '' }, 'qr'),
         ]),
     guard.bind(id, new Date().toISOString(), actorId, t, row.id),
+    ...(referrer ? [referralStatement(c.env, t, referrer.id, id)] : []),
     ...asked.statements,
     auditStatement(c.env.DB, { tenantId: t, actorId, action: 'checkin.confirmed', targetType: 'customer', targetId: id, metadata: { newCustomer: !existing } }),
   ])

@@ -8,6 +8,9 @@ export const noRules = (): SegmentRules => ({
   staffIds: [],
   serviceIds: [],
   minVisits: null,
+  maxVisits: null,
   lastVisitBeforeDays: null,
+  lastVisitWithinDays: null,
+  minPoints: null,
   excludeBooked: true,
 })

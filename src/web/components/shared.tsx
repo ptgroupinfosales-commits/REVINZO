@@ -97,6 +97,7 @@ const toggle = <T,>(list: T[], value: T): T[] => (list.includes(value) ? list.fi
 
 export function RulesEditor({ rules, onChange }: { rules: SegmentRules; onChange: (r: SegmentRules) => void }) {
   const { t } = useI18n()
+  const { has } = useBusiness()
   const catalog = useApi<Catalog>('/business/catalog')
   const list = useApi<CustomerList>('/customers')
   const set = (change: Partial<SegmentRules>) => onChange({ ...rules, ...change })
@@ -123,6 +124,9 @@ export function RulesEditor({ rules, onChange }: { rules: SegmentRules; onChange
       <div className="cols">
         <TextField label={t('rules.minVisits')} type="number" min={0} max={1000} value={rules.minVisits ?? ''} onChange={(e) => set({ minVisits: number(e.target.value) })} />
         <TextField label={t('rules.lastVisit')} type="number" min={0} max={3650} value={rules.lastVisitBeforeDays ?? ''} onChange={(e) => set({ lastVisitBeforeDays: number(e.target.value) })} />
+        <TextField label={t('rules.maxVisits')} type="number" min={0} max={1000} value={rules.maxVisits ?? ''} onChange={(e) => set({ maxVisits: number(e.target.value) })} />
+        <TextField label={t('rules.lastVisitWithin')} type="number" min={1} max={3650} value={rules.lastVisitWithinDays ?? ''} onChange={(e) => set({ lastVisitWithinDays: number(e.target.value) || null })} />
+        {has('loyalty') && <TextField label={t('rules.minPoints')} type="number" min={1} max={1000000} value={rules.minPoints ?? ''} onChange={(e) => set({ minPoints: number(e.target.value) || null })} />}
       </div>
       <Check checked={rules.excludeBooked} onChange={(e) => set({ excludeBooked: e.target.checked })} label={t('rules.excludeBooked')} hint={t('rules.excludeBookedHint')} />
     </div>

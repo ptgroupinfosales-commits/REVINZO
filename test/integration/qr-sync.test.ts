@@ -168,7 +168,7 @@ describe('migrations', () => {
   it('are applied, repeatable and leave a consistent database', async () => {
     await applyD1Migrations(env.DB, env.TEST_MIGRATIONS)
     const { results } = await env.DB.prepare('SELECT name FROM d1_migrations ORDER BY id').all<{ name: string }>()
-    expect(results.map((r) => r.name)).toEqual(['0001_accounts.sql', '0002_crm.sql', '0003_messaging.sql', '0004_qr_sync.sql', '0005_job_schedule.sql', '0006_two_step_sign_in.sql', '0007_accounts_and_confirmation.sql'])
+    expect(results.map((r) => r.name)).toEqual(['0001_accounts.sql', '0002_crm.sql', '0003_messaging.sql', '0004_qr_sync.sql', '0005_job_schedule.sql', '0006_two_step_sign_in.sql', '0007_accounts_and_confirmation.sql', '0008_loyalty_referrals_experiments.sql'])
     expect((await env.DB.prepare('PRAGMA foreign_key_check').all()).results).toEqual([])
   })
 

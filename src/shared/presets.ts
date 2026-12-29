@@ -96,6 +96,24 @@ export const DEFAULT_CARE: Record<CareKind, { offsetHours: number; content: Mess
       sk: { subject: 'Aká bola vaša návšteva?', body: 'Dobrý deň, {{first_name}}, ako ste boli spokojní s návštevou {{business_name}}? Napíšte nám súkromne: {{feedback_link}}' },
     },
   },
+  win_back: {
+    offsetHours: 0,
+    content: {
+      en: { subject: 'We would love to see you again', body: 'Hi {{first_name}}, it has been a while since your last visit to {{business_name}}. Would you like to come back? Book here: {{booking_link}}' },
+      nl: { subject: 'We zien je graag weer', body: 'Hoi {{first_name}}, je laatste bezoek aan {{business_name}} is al een tijd geleden. Kom je weer langs? Boek hier: {{booking_link}}' },
+      vi: { subject: 'Rất mong gặp lại bạn', body: 'Chào {{first_name}}, đã lâu bạn chưa ghé {{business_name}}. Chúng tôi rất mong được đón bạn trở lại. Đặt lịch: {{booking_link}}' },
+      sk: { subject: 'Radi vás opäť uvidíme', body: 'Dobrý deň, {{first_name}}, od vašej poslednej návštevy {{business_name}} už uplynul dlhší čas. Prídete opäť? Rezervácia: {{booking_link}}' },
+    },
+  },
+  birthday: {
+    offsetHours: 0,
+    content: {
+      en: { subject: 'Happy birthday, {{first_name}}!', body: 'Hi {{first_name}}, everyone at {{business_name}} wishes you a very happy birthday!' },
+      nl: { subject: 'Gefeliciteerd, {{first_name}}!', body: 'Hoi {{first_name}}, het hele team van {{business_name}} wenst je een fijne verjaardag!' },
+      vi: { subject: 'Chúc mừng sinh nhật {{first_name}}!', body: 'Chào {{first_name}}, {{business_name}} chúc bạn một ngày sinh nhật thật vui vẻ!' },
+      sk: { subject: 'Všetko najlepšie, {{first_name}}!', body: 'Dobrý deň, {{first_name}}, celý tím {{business_name}} vám praje všetko najlepšie k narodeninám!' },
+    },
+  },
 }
 
 export const DEFAULT_CAMPAIGN_TEMPLATES: { name: Record<Language, string>; content: MessageContent }[] = [

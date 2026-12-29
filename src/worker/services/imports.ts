@@ -1,3 +1,4 @@
+import { isBirthday } from '../../shared/domain/birthday'
 import { APPOINTMENT_STATUSES, CHANNELS, DAY_MS, LANGUAGES, type AppointmentStatus, type Channel, type Language } from '../../shared/constants'
 import { normalizeHeader, parseCsv } from '../../shared/domain/csv'
 import { parseDateTime } from '../../shared/domain/datetime'
@@ -20,6 +21,8 @@ export interface CustomerRecord {
   phone: string | null
   language: Language | null
   externalId: string | null
+  /** MM-DD */
+  birthday: string | null
   notes: string
   tags: string[]
   marketingChannels: Channel[]
@@ -44,7 +47,7 @@ interface Validated<T> {
   matchId: string | null
 }
 
-const CUSTOMER_COLUMNS = ['first_name', 'last_name', 'name', 'email', 'phone', 'language', 'customer_id', 'notes', 'tags', 'email_marketing_consent', 'sms_marketing_consent', 'whatsapp_marketing_consent', 'consent_source']
+const CUSTOMER_COLUMNS = ['first_name', 'last_name', 'name', 'email', 'phone', 'language', 'customer_id', 'birthday', 'notes', 'tags', 'email_marketing_consent', 'sms_marketing_consent', 'whatsapp_marketing_consent', 'consent_source']
 const APPOINTMENT_COLUMNS = ['appointment_id', 'customer_id', 'customer_email', 'customer_phone', 'service', 'staff', 'start', 'status']
 
 const YES = new Set(['yes', 'true', '1', 'ja', 'áno', 'ano', 'có', 'co', 'y'])
@@ -109,6 +112,9 @@ function validateCustomers(tenant: Tenant, csv: string, index: CustomerIndex): V
     if (!get('email') && !get('phone')) errors.push('contact_required')
     const lang = get('language').toLowerCase()
     if (lang && !(LANGUAGES as readonly string[]).includes(lang)) errors.push('invalid_language')
+    // The year may be in the file but is not kept.
+    const birthday = get('birthday').match(/^(?:\d{4}-)?(\d{2}-\d{2})$/)?.[1] ?? null
+    if (get('birthday') && !isBirthday(birthday)) errors.push('invalid_birthday')
     if (get('notes').length > 2000) errors.push('notes_too_long')
     const tags = [...new Set(get('tags').split(/[|;]/).map((t) => t.trim()).filter(Boolean))]
     if (tags.length > 20 || tags.some((t) => t.length > 40)) errors.push('invalid_tags')
@@ -124,6 +130,7 @@ function validateCustomers(tenant: Tenant, csv: string, index: CustomerIndex): V
       phone,
       language: (lang as Language) || null,
       externalId: get('customer_id').slice(0, 100) || null,
+      birthday,
       notes: get('notes'),
       tags,
       marketingChannels,
@@ -306,9 +313,9 @@ export async function commitImport(env: Env, tenant: Tenant, userId: string, id:
     statements.push(
       ...each(
         created,
-        `INSERT INTO customers (id, tenant_id, first_name, last_name, email, phone, language, notes, source, external_source, external_id, created_at, updated_at)
+        `INSERT INTO customers (id, tenant_id, first_name, last_name, email, phone, language, birthday, notes, source, external_source, external_id, created_at, updated_at)
          SELECT value ->> 'id', ?1, value ->> '$.data.firstName', value ->> '$.data.lastName', value ->> '$.data.email', value ->> '$.data.phone',
-           value ->> '$.data.language', value ->> '$.data.notes', 'csv',
+           value ->> '$.data.language', value ->> '$.data.birthday', value ->> '$.data.notes', 'csv',
            CASE WHEN value ->> '$.data.externalId' IS NULL THEN NULL ELSE 'csv' END, value ->> '$.data.externalId', ?3, ?3
          FROM json_each(?4) WHERE ${open}`,
       ),
@@ -334,16 +341,16 @@ export async function commitImport(env: Env, tenant: Tenant, userId: string, id:
       ...each(
         updated,
         `UPDATE import_rows SET before_data = (
-           SELECT json_object('firstName', c.first_name, 'lastName', c.last_name, 'language', c.language, 'notes', c.notes, 'updatedAt', c.updated_at)
+           SELECT json_object('firstName', c.first_name, 'lastName', c.last_name, 'language', c.language, 'birthday', c.birthday, 'notes', c.notes, 'updatedAt', c.updated_at)
            FROM customers c JOIN json_each(?4) j ON c.id = j.value ->> 'id' WHERE c.tenant_id = ?1 AND j.value ->> 'row' = import_rows.row_number)
          WHERE tenant_id = ?1 AND import_id = ?2 AND row_number IN (SELECT value ->> 'row' FROM json_each(?4)) AND ${open} AND ?3 IS NOT NULL`,
       ),
       ...each(
         updated,
         `UPDATE customers SET first_name = j.first, last_name = CASE WHEN j.last = '' THEN customers.last_name ELSE j.last END,
-           language = COALESCE(j.language, customers.language), notes = CASE WHEN j.notes = '' THEN customers.notes ELSE j.notes END, updated_at = ?3
+           language = COALESCE(j.language, customers.language), birthday = COALESCE(j.birthday, customers.birthday), notes = CASE WHEN j.notes = '' THEN customers.notes ELSE j.notes END, updated_at = ?3
          FROM (SELECT value ->> 'id' AS id, value ->> '$.data.firstName' AS first, value ->> '$.data.lastName' AS last,
-                 value ->> '$.data.language' AS language, value ->> '$.data.notes' AS notes FROM json_each(?4)) j
+                 value ->> '$.data.language' AS language, value ->> '$.data.birthday' AS birthday, value ->> '$.data.notes' AS notes FROM json_each(?4)) j
          WHERE customers.id = j.id AND customers.tenant_id = ?1 AND ${open}`,
       ),
     )
@@ -423,7 +430,9 @@ export async function rollbackImport(env: Env, tenant: Tenant, userId: string, i
              AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.tenant_id = ?1 AND m.customer_id = customers.id)
              AND NOT EXISTS (SELECT 1 FROM checkins k WHERE k.tenant_id = ?1 AND k.customer_id = customers.id)
              AND NOT EXISTS (SELECT 1 FROM consent_events e WHERE e.tenant_id = ?1 AND e.customer_id = customers.id AND e.source <> 'import')`),
-          b(`UPDATE customers SET first_name = p.d ->> 'firstName', last_name = p.d ->> 'lastName', language = p.d ->> 'language', notes = p.d ->> 'notes', updated_at = p.d ->> 'updatedAt'
+          b(`UPDATE customers SET first_name = p.d ->> 'firstName', last_name = p.d ->> 'lastName', language = p.d ->> 'language',
+              -- Imports from before birthdays existed do not know the old value.
+              birthday = CASE WHEN json_type(p.d, '$.birthday') IS NULL THEN customers.birthday ELSE p.d ->> 'birthday' END, notes = p.d ->> 'notes', updated_at = p.d ->> 'updatedAt'
              FROM (SELECT entity_id, before_data AS d FROM import_rows WHERE tenant_id = ?1 AND import_id = ?2 AND applied = 'updated' AND before_data IS NOT NULL) p
              WHERE customers.id = p.entity_id AND customers.tenant_id = ?1 AND ${untouched} AND ${open}`),
         ]

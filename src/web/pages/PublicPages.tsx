@@ -1,10 +1,11 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { useParams } from 'react-router'
+import { useParams, useSearchParams } from 'react-router'
 import { CHANNELS, type Channel, type Language } from '../../shared/constants'
-import { Button, Check, ErrorNotice, Load, Notice, TextArea, TextField } from '../components/ui'
+import { Badge, Button, Check, ErrorNotice, Load, Notice, TextArea, TextField } from '../components/ui'
 import { api } from '../lib/api'
 import { useAction, useApi } from '../lib/hooks'
 import { useI18n } from '../lib/i18n'
+import { CopyLink } from '../components/CopyLink'
 import { LanguagePicker } from '../components/LanguagePicker'
 
 /** Opens in the language of the customer or business; the visitor can still change it. */
@@ -41,12 +42,15 @@ interface QrPageData {
   website: string
   bookingUrl: string
   showCheckin: boolean
+  referralPoints: number
   consentText: Record<Language, string>
 }
 
 export function QrLandingPage() {
   const { code = '' } = useParams()
-  const page = useApi<QrPageData>(`/public/qr/${encodeURIComponent(code)}`)
+  const [params] = useSearchParams()
+  const referral = params.get('r')
+  const page = useApi<QrPageData>(`/public/qr/${encodeURIComponent(code)}${referral ? `?r=${encodeURIComponent(referral)}` : ''}`)
   const { t } = useI18n()
   const d = page.data
   return (
@@ -58,6 +62,7 @@ export function QrLandingPage() {
               <h1>{p.headline || t('qrPage.welcome', { business: p.name })}</h1>
               {p.description && <p className="pre">{p.description}</p>}
             </div>
+            {p.referralPoints > 0 && p.showCheckin && <Notice tone="good">{t('qrPage.invited', { n: p.referralPoints })}</Notice>}
             {p.bookingUrl && (
               <a className="btn btn-primary btn-wide" href={p.bookingUrl} target="_blank" rel="noopener noreferrer">
                 {t('qrPage.book')}
@@ -97,7 +102,7 @@ export function QrLandingPage() {
                 )}
               </dl>
             )}
-            {p.showCheckin && <CheckinForm code={code} page={p} />}
+            {p.showCheckin && <CheckinForm code={code} page={p} referral={referral} />}
             <OptOutForm code={code} />
           </div>
         )}
@@ -106,7 +111,7 @@ export function QrLandingPage() {
   )
 }
 
-function CheckinForm({ code, page }: { code: string; page: QrPageData }) {
+function CheckinForm({ code, page, referral }: { code: string; page: QrPageData; referral: string | null }) {
   const { t, language } = useI18n()
   const { busy, error, run } = useAction()
   const [done, setDone] = useState(false)
@@ -122,6 +127,8 @@ function CheckinForm({ code, page }: { code: string; page: QrPageData }) {
         phone: f.get('phone'),
         language,
         marketingChannels: f.getAll('channel'),
+        // A mangled link should not keep anyone from checking in.
+        referralCode: referral?.slice(0, 20) ?? null,
       }),
     ).then(setDone)
   }
@@ -271,23 +278,33 @@ export function ConsentPage() {
 export function FeedbackPage() {
   const { token = '' } = useParams()
   const { t } = useI18n()
-  const page = useApi<{ businessName: string; language: Language; answered: boolean }>(`/public/feedback/${encodeURIComponent(token)}`)
+  const page = useApi<{ businessName: string; language: Language; answered: boolean; reviewUrl: string }>(`/public/feedback/${encodeURIComponent(token)}`)
   const { busy, error, run } = useAction()
-  const [done, setDone] = useState(false)
+  const [done, setDone] = useState<{ reviewUrl: string } | null>(null)
   useSuggestedLanguage(page.data?.language)
   return (
     <PublicLayout name={page.data?.businessName}>
       <Load {...page}>
         {(p) =>
           done || p.answered ? (
-            <Notice tone="good">{t('feedbackPage.thanks')}</Notice>
+            <div className="stack-lg">
+              <Notice tone="good">{t('feedbackPage.thanks')}</Notice>
+              {(done ?? p).reviewUrl && (
+                <>
+                  <p>{t('feedbackPage.review')}</p>
+                  <a className="btn btn-secondary btn-wide" href={(done ?? p).reviewUrl} target="_blank" rel="noopener noreferrer">
+                    {t('feedbackPage.reviewLink')}
+                  </a>
+                </>
+              )}
+            </div>
           ) : (
             <form
               className="stack-lg"
               onSubmit={(e) => {
                 e.preventDefault()
                 const f = new FormData(e.currentTarget)
-                void run(() => api.post('/public/feedback', { token, rating: Number(f.get('rating')), comment: f.get('comment') })).then(setDone)
+                void run(async () => setDone(await api.post<{ reviewUrl: string }>('/public/feedback', { token, rating: Number(f.get('rating')), comment: f.get('comment') })))
               }}
             >
               <div>
@@ -311,6 +328,73 @@ export function FeedbackPage() {
             </form>
           )
         }
+      </Load>
+    </PublicLayout>
+  )
+}
+
+interface CardData {
+  businessName: string
+  language: Language
+  firstName: string
+  balance: number
+  pointsPerVisit: number
+  rewards: { name: string; points: number }[]
+  bookingUrl: string
+  referralPoints: number
+  referralUrl: string | null
+}
+
+/** The personal loyalty card. Only shows; rewards are given at the desk. */
+export function CardPage() {
+  const { token = '' } = useParams()
+  const { t, number } = useI18n()
+  const page = useApi<CardData>(`/public/card/${encodeURIComponent(token)}`)
+  useSuggestedLanguage(page.data?.language)
+  return (
+    <PublicLayout name={page.data?.businessName}>
+      <Load {...page}>
+        {(p) => (
+          <div className="stack-lg">
+            <section className="points-card">
+              <h1>{t('cardPage.title', { name: p.firstName })}</h1>
+              <p>
+                <strong>{number(p.balance)}</strong> {t('loyalty.points')}
+              </p>
+              <small>{t('cardPage.perVisit', { n: p.pointsPerVisit })}</small>
+            </section>
+            {p.rewards.length > 0 && (
+              <section className="card">
+                <h2>{t('loyalty.rewards')}</h2>
+                <ul className="rows">
+                  {p.rewards.map((r, i) => (
+                    <li key={i}>
+                      <span>
+                        {r.name}
+                        <small>{t('loyalty.cost', { n: r.points })}</small>
+                      </span>
+                      {p.balance >= r.points ? <Badge tone="good">{t('cardPage.ready')}</Badge> : <small>{t('loyalty.missing', { n: r.points - p.balance })}</small>}
+                    </li>
+                  ))}
+                </ul>
+                <p className="hint">{t('cardPage.howTo')}</p>
+              </section>
+            )}
+            {p.bookingUrl && (
+              <a className="btn btn-primary btn-wide" href={p.bookingUrl} target="_blank" rel="noopener noreferrer">
+                {t('qrPage.book')}
+              </a>
+            )}
+            {p.referralUrl && (
+              <section className="card stack">
+                <h2>{t('cardPage.invite')}</h2>
+                <p>{t('cardPage.inviteBody', { n: p.referralPoints })}</p>
+                <CopyLink label={t('loyalty.referralLink')} url={p.referralUrl} />
+              </section>
+            )}
+            <p className="hint">{t('cardPage.private')}</p>
+          </div>
+        )}
       </Load>
     </PublicLayout>
   )

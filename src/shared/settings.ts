@@ -53,6 +53,8 @@ export const settingsSchema = z.object({
       address: z.string().trim().max(300).default(''),
       website: httpUrl.default(''),
       bookingUrl: httpUrl.default(''),
+      /** Where customers can leave a public review. */
+      reviewUrl: httpUrl.default(''),
     })
     .prefault({}),
 })

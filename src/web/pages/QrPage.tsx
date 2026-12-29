@@ -104,6 +104,7 @@ function Checkins() {
                     <small>
                       {dateTime(c.createdAt, business.timezone)} · {c.marketingChannels.length ? t('qr.optedIn', { channels: c.marketingChannels.map((x) => t(`channel.${x}`)).join(', ') }) : t('qr.noOptIn')}
                     </small>
+                    {c.invitedBy && <small>{t('qr.invitedBy', { name: c.invitedBy })}</small>}
                     {c.matches.map((m) => (
                       <small key={m.id}>
                         {t('qr.match')} <Link to={`/customers/${m.id}`}>{m.name}</Link>

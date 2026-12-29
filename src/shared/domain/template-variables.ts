@@ -7,6 +7,8 @@ export const TEMPLATE_VARIABLES = [
   'booking_link',
   'feedback_link',
   'unsubscribe_link',
+  'card_link',
+  'review_link',
 ] as const
 export type TemplateVariable = (typeof TEMPLATE_VARIABLES)[number]
 

@@ -1,4 +1,5 @@
 import type { AppointmentStatus, BusinessType, CareKind, Channel, Country, Language, Purpose, Role, SyncMode } from '../../shared/constants'
+import type { Group, Verdict } from '../../shared/domain/experiment'
 import type { Freshness } from '../../shared/domain/schedule'
 import type { CustomerSnapshot, SegmentRules } from '../../shared/domain/segments'
 import type { MessageContent } from '../../shared/domain/templates'
@@ -49,7 +50,7 @@ export interface MessageSummary {
   createdAt: string
 }
 export interface CustomerDetail {
-  customer: CustomerSnapshot & { notes: string; source: string }
+  customer: CustomerSnapshot & { birthday: string | null; notes: string; source: string }
   appointments: {
     id: string
     startAt: string
@@ -83,6 +84,7 @@ export interface Overview {
   active: number
   unresolved: number
   noVisits: number
+  setup: { visits: boolean; consent: boolean; care: boolean; campaign: boolean; loyalty: boolean; booking: boolean }
   weeks: { from: string; to: string; visits: number }[]
   todo: { pendingCheckins: number; unresolvedBookings: number; openComplaints: number }
 }
@@ -120,11 +122,13 @@ export interface CampaignSummary {
   sent: number
 }
 export interface CampaignDetail {
-  campaign: { id: string; name: string; channel: Channel; rules: SegmentRules; content: MessageContent; scheduledAt: string | null; status: CampaignStatus }
+  campaign: { id: string; name: string; channel: Channel; rules: SegmentRules; content: MessageContent; scheduledAt: string | null; controlPercent: number; status: CampaignStatus }
   recipientCount: number
+  controlCount: number
   recipients: { id: string; name: string; status: string | null; reason: string | null }[]
   statuses: { status: string; reason: string | null; count: number }[]
   results: { customersWithVisit: number; windowDays: number }
+  comparison: null | { messaged: Group; control: Group; verdict: Verdict; differencePoints: number; finalAt: string }
 }
 export interface CampaignPreview {
   matched: number
@@ -165,6 +169,7 @@ export interface Checkin {
   marketingChannels: Channel[]
   createdAt: string
   matches: { id: string; name: string }[]
+  invitedBy: string | null
 }
 export interface SyncState {
   mode: SyncMode
@@ -178,4 +183,58 @@ export interface ModuleInfo {
   status: ModuleStatus
   core?: boolean
   enabled: boolean
+}
+export interface Reward {
+  id: string
+  name: string
+  points: number
+  active: boolean
+}
+export interface LoyaltyData {
+  program: { active: boolean; pointsPerVisit: number; referralPoints: number; startedAt: string | null }
+  rewards: Reward[]
+  totals: { earned: number; redeemed: number; rewards: number; members: number; open: number }
+  top: { id: string; name: string; points: number }[]
+  referrals: { invited: number; referrers: number; visited: number }
+}
+export interface CustomerLoyaltyData {
+  active: boolean
+  balance: number
+  entries: { id: string; kind: string; points: number; note: string; createdAt: string }[]
+  rewards: Reward[]
+  invited: number
+  cardUrl: string | null
+  referralUrl: string | null
+}
+export interface FeedbackList {
+  days: number
+  ratings: { rating: number; n: number }[]
+  team: { id: string; name: string }[]
+  feedback: { id: string; rating: number; comment: string; note: string; handledAt: string | null; createdAt: string; customerId: string; customerName: string; assignedTo: string | null }[]
+}
+export interface ReportGroup {
+  name: string
+  visits: number
+  customers: number
+  counted: number
+  returned: number
+}
+export interface Reports {
+  returnDays: number
+  messageDays: number
+  months: { month: string; visits: number; customers: number; newCustomers: number }[]
+  firstVisits: { counted: number; returned: number }
+  services: ReportGroup[]
+  staff: ReportGroup[]
+  messages: { kind: 'campaign' | CareKind; sent: number; visited: number }[]
+}
+export interface BusinessList {
+  periodDays: number
+  businesses: {
+    id: string
+    name: string
+    role: Role
+    status: string
+    figures: null | { customers: number; visits: number; visitsPrevious: number; approvals: number; checkins: number; complaints: number; sendingPaused: 0 | 1 }
+  }[]
 }

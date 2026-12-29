@@ -61,7 +61,8 @@ function business({ name, type, services, staff, language, customers }) {
   insert('qr_pages', { tenant_id: t, code: randomBytes(9).toString('base64url'), published: 1, config: JSON.stringify({ headline: `Welcome to ${name}`, description: 'This is a demo page with invented data.', openingHours: 'Tue – Sat 9:00 – 18:00' }), updated_at: iso(-1) })
   // Off, as for every new business.
   for (const [kind, rule] of Object.entries(DEFAULT_CARE)) {
-    insert('care_rules', { id: randomUUID(), tenant_id: t, kind, channel: 'email', offset_hours: rule.offsetHours, content: JSON.stringify(rule.content), created_at: iso(-200), updated_at: iso(-200) })
+    const variant = kind === 'win_back' || kind === 'birthday' ? kind : null
+    insert('care_rules', { id: randomUUID(), tenant_id: t, kind: variant === 'win_back' ? 'rebook_reminder' : variant ? 'thank_you' : kind, variant, channel: 'email', offset_hours: rule.offsetHours, content: JSON.stringify(rule.content), created_at: iso(-200), updated_at: iso(-200) })
   }
   insert('templates', {
     id: randomUUID(), tenant_id: t, name: 'Time to return', kind: 'campaign', created_at: iso(-190), updated_at: iso(-190),

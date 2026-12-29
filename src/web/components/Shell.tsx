@@ -64,6 +64,7 @@ export function Shell() {
         </nav>
         <div className="side-foot">
           <strong>{business.name}</strong>
+          {me.businesses.length > 1 && <Link to="/businesses">{t('businesses.title')}</Link>}
           <span>{me.user.name}</span>
           <AccountLanguage />
           <SignOut />
@@ -73,7 +74,13 @@ export function Shell() {
       {/* On a phone the bottom bar holds the daily work; language and settings are up here. */}
       <header className="phone-bar">
         <img src="/favicon.svg" alt="" width="28" height="28" />
-        <strong className="clip">{business.name}</strong>
+        {me.businesses.length > 1 ? (
+          <Link to="/businesses" className="clip business-link" aria-label={`${business.name}, ${t('businesses.title')}`}>
+            {business.name}
+          </Link>
+        ) : (
+          <strong className="clip">{business.name}</strong>
+        )}
         <AccountLanguage />
         <Link to="/settings" className="icon-link" aria-label={t('nav.settings')}>
           {ICONS.settings}

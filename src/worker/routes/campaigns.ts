@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import { DAY_MS, type Channel } from '../../shared/constants'
+import { compareGroups } from '../../shared/domain/experiment'
 import { isActionable } from '../../shared/domain/schedule'
 import { needsFreshData, segmentRulesSchema } from '../../shared/domain/segments'
 import { contentSchema } from '../../shared/domain/templates'
@@ -15,6 +16,7 @@ import { MockMessageProvider } from '../providers/mock-message-provider'
 import { buildAudience } from '../services/audience'
 import { planCare } from '../services/care'
 import { processTenant, renderMessage } from '../services/delivery'
+import { assertLinksWork } from '../services/links'
 import { loadFreshness } from '../services/snapshots'
 
 export const campaigns = new Hono<AppContext>()
@@ -30,10 +32,23 @@ interface CampaignRow {
   rules: string
   content: string
   scheduled_at: string | null
+  control_percent: number
   status: string
   submitted_at: string | null
   approved_at: string | null
+  started_at: string | null
   created_at: string
+}
+
+/** Fisher–Yates with secure random numbers. */
+function shuffle<T>(items: T[]): T[] {
+  const list = [...items]
+  const random = crypto.getRandomValues(new Uint32Array(list.length))
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = random[i]! % (i + 1)
+    ;[list[i], list[j]] = [list[j]!, list[i]!]
+  }
+  return list
 }
 
 async function getCampaign(env: Env, tenantId: string, id: string): Promise<CampaignRow> {
@@ -49,6 +64,7 @@ const view = (r: CampaignRow) => ({
   rules: segmentRulesSchema.parse(JSON.parse(r.rules)),
   content: contentSchema.parse(JSON.parse(r.content)),
   scheduledAt: r.scheduled_at,
+  controlPercent: r.control_percent,
   status: r.status,
   submittedAt: r.submitted_at,
   approvedAt: r.approved_at,
@@ -58,7 +74,7 @@ const view = (r: CampaignRow) => ({
 campaigns.get('/', allow('campaigns.read'), async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT c.id, c.name, c.channel, c.status, c.scheduled_at AS scheduledAt, c.created_at AS createdAt,
-       (SELECT COUNT(*) FROM campaign_recipients r WHERE r.campaign_id = c.id AND r.tenant_id = c.tenant_id) AS recipients,
+       (SELECT COUNT(*) FROM campaign_recipients r WHERE r.campaign_id = c.id AND r.tenant_id = c.tenant_id AND r.control = 0) AS recipients,
        (SELECT COUNT(*) FROM messages m WHERE m.tenant_id = c.tenant_id AND m.campaign_id = c.id AND m.status = 'sent') AS sent
      FROM campaigns c WHERE c.tenant_id = ? ORDER BY c.created_at DESC LIMIT 100`,
   )
@@ -74,8 +90,8 @@ campaigns.post('/', allow('campaigns.write'), async (c) => {
   const at = new Date().toISOString()
   await c.env.DB.batch([
     c.env.DB.prepare(
-      `INSERT INTO campaigns (id, tenant_id, name, channel, rules, content, scheduled_at, status, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)`,
-    ).bind(id, t, b.name, b.channel, JSON.stringify(b.rules), JSON.stringify(b.content), b.scheduledAt, c.get('user').id, at, at),
+      `INSERT INTO campaigns (id, tenant_id, name, channel, rules, content, scheduled_at, control_percent, status, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)`,
+    ).bind(id, t, b.name, b.channel, JSON.stringify(b.rules), JSON.stringify(b.content), b.scheduledAt, b.controlPercent, c.get('user').id, at, at),
     auditStatement(c.env.DB, { tenantId: t, actorId: c.get('user').id, action: 'campaign.created', targetType: 'campaign', targetId: id }),
   ])
   return c.json({ id }, 201)
@@ -97,7 +113,7 @@ campaigns.post('/preview', allow('campaigns.write'), async (c) => {
     excluded: audience.excluded,
     recipients: audience.eligible.slice(0, 25).map((s) => ({ id: s.id, name: `${s.firstName} ${s.lastName}`.trim(), status: s.retention.status })),
     // The working unsubscribe link of a real customer must not leak into a preview.
-    message: { language: message.language, subject: message.subject, body: message.body.replace(/\/u\/\S+/g, '/u/…') },
+    message: { language: message.language, subject: message.subject, body: message.body.replace(/\/([up])\/\S+/g, '/$1/…') },
     stale: needsFreshData(b.rules) && !isActionable(freshness),
     freshness,
   })
@@ -106,12 +122,12 @@ campaigns.post('/preview', allow('campaigns.write'), async (c) => {
 campaigns.get('/:id{[0-9a-f-]{36}}', allow('campaigns.read'), async (c) => {
   const t = c.get('tenant').id
   const row = await getCampaign(c.env, t, c.req.param('id'))
-  const [recipients, statuses, visits] = await c.env.DB.batch([
+  const [recipients, statuses, visits, groups] = await c.env.DB.batch([
     c.env.DB.prepare(
       `SELECT c.id, trim(c.first_name || ' ' || c.last_name) AS name, m.status, m.reason, m.attempts, m.dispatched_at AS dispatchedAt FROM campaign_recipients r
        JOIN customers c ON c.tenant_id = r.tenant_id AND c.id = r.customer_id
        LEFT JOIN messages m ON m.tenant_id = r.tenant_id AND m.campaign_id = r.campaign_id AND m.customer_id = r.customer_id
-       WHERE r.tenant_id = ? AND r.campaign_id = ? ORDER BY c.first_name LIMIT 200`,
+       WHERE r.tenant_id = ? AND r.campaign_id = ? AND r.control = 0 ORDER BY c.first_name LIMIT 200`,
     ).bind(t, row.id),
     c.env.DB.prepare('SELECT status, reason, COUNT(*) AS count FROM messages WHERE tenant_id = ? AND campaign_id = ? GROUP BY status, reason').bind(t, row.id),
     c.env.DB.prepare(
@@ -119,15 +135,35 @@ campaigns.get('/:id{[0-9a-f-]{36}}', allow('campaigns.read'), async (c) => {
          AND a.status = 'completed' AND a.start_at > m.dispatched_at AND julianday(a.start_at) <= julianday(m.dispatched_at) + ${RESULT_DAYS}
        WHERE m.tenant_id = ? AND m.campaign_id = ? AND m.status = 'sent'`,
     ).bind(t, row.id),
+    // Both groups by the same clock and by who was chosen, not by who was reached: only then can they be compared.
+    c.env.DB.prepare(
+      `SELECT r.control, COUNT(*) AS customers, SUM(EXISTS (SELECT 1 FROM appointments a WHERE a.tenant_id = r.tenant_id AND a.customer_id = r.customer_id AND a.status = 'completed'
+           AND a.start_at > k.started_at AND julianday(a.start_at) <= julianday(k.started_at) + ${RESULT_DAYS})) AS visited
+       FROM campaign_recipients r JOIN campaigns k ON k.tenant_id = r.tenant_id AND k.id = r.campaign_id WHERE r.tenant_id = ? AND r.campaign_id = ? AND k.started_at IS NOT NULL GROUP BY r.control`,
+    ).bind(t, row.id),
   ])
-  const total = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM campaign_recipients WHERE tenant_id = ? AND campaign_id = ?').bind(t, row.id).first<number>('n')
+  const total = await c.env.DB.prepare('SELECT COALESCE(SUM(control = 0), 0) AS n, COALESCE(SUM(control), 0) AS control FROM campaign_recipients WHERE tenant_id = ? AND campaign_id = ?').bind(t, row.id).first<{ n: number; control: number }>()
+  const group = (control: number) => (groups!.results as { control: number; customers: number; visited: number }[]).find((g) => g.control === control)
+  const messaged = group(0)
+  const compared = group(1)
   return c.json({
     campaign: view(row),
-    recipientCount: total ?? 0,
+    recipientCount: total?.n ?? 0,
+    controlCount: total?.control ?? 0,
     recipients: recipients!.results,
     statuses: statuses!.results,
     /** Observed after the message, not proven to be caused by it. */
     results: { customersWithVisit: (visits!.results[0] as { n: number }).n, windowDays: RESULT_DAYS },
+    comparison:
+      messaged && compared
+        ? {
+            messaged: { customers: messaged.customers, visited: messaged.visited },
+            control: { customers: compared.customers, visited: compared.visited },
+            ...compareGroups(messaged, compared),
+            /** Until then the numbers can still change. */
+            finalAt: new Date(Date.parse(row.started_at!) + RESULT_DAYS * DAY_MS).toISOString(),
+          }
+        : null,
   })
 })
 
@@ -136,9 +172,9 @@ campaigns.put('/:id{[0-9a-f-]{36}}', allow('campaigns.write'), async (c) => {
   const t = c.get('tenant').id
   await getCampaign(c.env, t, c.req.param('id'))
   const r = await c.env.DB.prepare(
-    `UPDATE campaigns SET name = ?, channel = ?, rules = ?, content = ?, scheduled_at = ?, updated_at = ? WHERE tenant_id = ? AND id = ? AND status = 'draft'`,
+    `UPDATE campaigns SET name = ?, channel = ?, rules = ?, content = ?, scheduled_at = ?, control_percent = ?, updated_at = ? WHERE tenant_id = ? AND id = ? AND status = 'draft'`,
   )
-    .bind(b.name, b.channel, JSON.stringify(b.rules), JSON.stringify(b.content), b.scheduledAt, new Date().toISOString(), t, c.req.param('id'))
+    .bind(b.name, b.channel, JSON.stringify(b.rules), JSON.stringify(b.content), b.scheduledAt, b.controlPercent, new Date().toISOString(), t, c.req.param('id'))
     .run()
   if (r.meta.changes === 0) throw new ApiError(409, 'campaign_not_editable')
   return c.json({ ok: true })
@@ -150,32 +186,36 @@ campaigns.post('/:id/submit', allow('campaigns.write'), async (c) => {
   const row = await getCampaign(c.env, t.id, c.req.param('id'))
   if (row.status !== 'draft') throw new ApiError(409, 'campaign_not_editable')
   const now = new Date()
-  const { rules } = view(row)
+  const { rules, content } = view(row)
+  await assertLinksWork(c.env, t, c.get('modules'), content)
   if (needsFreshData(rules) && !isActionable(await loadFreshness(c.env, t, now))) throw new ApiError(409, 'data_stale')
   const audience = await buildAudience(c.env, t, rules, row.channel, now)
   if (audience.eligible.length === 0) throw new ApiError(409, 'no_recipients')
+  // Drawn at random when the audience is frozen, so nobody can choose who is left out.
+  const control = new Set(shuffle(audience.eligible.map((s) => s.id)).slice(0, Math.floor((audience.eligible.length * row.control_percent) / 100)))
+  const recipients = audience.eligible.length - control.size
   const at = now.toISOString()
   const mine = `EXISTS (SELECT 1 FROM campaigns WHERE id = ?2 AND tenant_id = ?1 AND status = 'pending_approval' AND submitted_at = ?3)`
   const result = await c.env.DB.batch([
     // Also guards against an edit between reading and submitting.
     c.env.DB.prepare(
-      `UPDATE campaigns SET status = 'pending_approval', submitted_by = ?, submitted_at = ?, updated_at = ? WHERE tenant_id = ? AND id = ? AND status = 'draft' AND rules = ? AND channel = ? AND content = ?`,
-    ).bind(c.get('user').id, at, at, t.id, row.id, row.rules, row.channel, row.content),
+      `UPDATE campaigns SET status = 'pending_approval', submitted_by = ?, submitted_at = ?, updated_at = ? WHERE tenant_id = ? AND id = ? AND status = 'draft' AND rules = ? AND channel = ? AND content = ? AND control_percent = ?`,
+    ).bind(c.get('user').id, at, at, t.id, row.id, row.rules, row.channel, row.content, row.control_percent),
     c.env.DB.prepare(`DELETE FROM campaign_recipients WHERE tenant_id = ?1 AND campaign_id = ?2 AND ${mine}`).bind(t.id, row.id, at),
     c.env.DB.prepare(
-      `INSERT INTO campaign_recipients (tenant_id, campaign_id, customer_id) SELECT ?1, ?2, value FROM json_each(?4) WHERE ${mine}`,
-    ).bind(t.id, row.id, at, JSON.stringify(audience.eligible.map((s) => s.id))),
+      `INSERT INTO campaign_recipients (tenant_id, campaign_id, customer_id, control) SELECT ?1, ?2, value ->> 'id', value ->> 'control' FROM json_each(?4) WHERE ${mine}`,
+    ).bind(t.id, row.id, at, JSON.stringify(audience.eligible.map((s) => ({ id: s.id, control: control.has(s.id) ? 1 : 0 })))),
     auditStatement(c.env.DB, {
       tenantId: t.id,
       actorId: c.get('user').id,
       action: 'campaign.submitted',
       targetType: 'campaign',
       targetId: row.id,
-      metadata: { recipients: audience.eligible.length },
+      metadata: { recipients, control: control.size },
     }),
   ])
   if (result[0]!.meta.changes === 0) throw new ApiError(409, 'campaign_not_editable')
-  return c.json({ recipients: audience.eligible.length })
+  return c.json({ recipients, control: control.size })
 })
 
 campaigns.post('/:id/approve', allow('campaigns.approve'), async (c) => {

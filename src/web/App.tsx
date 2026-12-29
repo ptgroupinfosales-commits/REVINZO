@@ -40,6 +40,10 @@ const GrowthPage = lazy(() => import('./pages/GrowthPages').then((m) => ({ defau
 const SegmentsPage = lazy(() => import('./pages/GrowthPages').then((m) => ({ default: m.SegmentsPage })))
 const CarePage = lazy(() => import('./pages/GrowthPages').then((m) => ({ default: m.CarePage })))
 const FeedbackListPage = lazy(() => import('./pages/GrowthPages').then((m) => ({ default: m.FeedbackListPage })))
+const LoyaltyPage = lazy(() => import('./pages/LoyaltyPage').then((m) => ({ default: m.LoyaltyPage })))
+const ReportsPage = lazy(() => import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage })))
+const BusinessesPage = lazy(() => import('./pages/BusinessesPage').then((m) => ({ default: m.BusinessesPage })))
+const CardPage = lazy(() => import('./pages/PublicPages').then((m) => ({ default: m.CardPage })))
 const QrPage = lazy(() => import('./pages/QrPage').then((m) => ({ default: m.QrPage })))
 const SettingsPage = lazy(() => import('./pages/SettingsPages').then((m) => ({ default: m.SettingsPage })))
 const PlatformPage = lazy(() => import('./pages/PlatformPage').then((m) => ({ default: m.PlatformPage })))
@@ -128,6 +132,7 @@ const router = createBrowserRouter([
           { path: '/q/:code', element: <QrLandingPage /> },
           { path: '/u/:token', element: <PreferencesPage /> },
           { path: '/f/:token', element: <FeedbackPage /> },
+          { path: '/p/:token', element: <CardPage /> },
           { path: '/c/:token', element: <ConsentPage /> },
           { path: '/invite/:token', element: <InvitePage /> },
           { path: '/confirm-signup/:token', element: <ConfirmSignupPage /> },
@@ -166,6 +171,9 @@ const router = createBrowserRouter([
               { path: '/growth/segments', element: <SegmentsPage /> },
               { path: '/growth/care', element: <CarePage /> },
               { path: '/growth/feedback', element: <FeedbackListPage /> },
+              { path: '/growth/loyalty', element: <LoyaltyPage /> },
+              { path: '/growth/reports', element: <ReportsPage /> },
+              { path: '/businesses', element: <BusinessesPage /> },
               { path: '/campaigns', element: <CampaignsPage /> },
               { path: '/campaigns/new', element: <NewCampaignPage /> },
               { path: '/campaigns/templates', element: <TemplatesPage /> },

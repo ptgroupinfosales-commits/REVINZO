@@ -13,6 +13,7 @@ import { limitByIp, rateLimit } from '../lib/rate-limit'
 import { readBody } from '../lib/util'
 import { addressHash, addressMark, consentStatements, suppressStatement } from '../services/consent'
 import { askConsent, confirmRequest, findRequest } from '../services/consent-requests'
+import { balanceOf, loadProgram, referralUrl, referrerOf } from '../services/loyalty'
 import { getCustomer, parseContact } from '../services/customers'
 
 /** No sign-in. Responses never reveal whether a person is a customer. */
@@ -21,13 +22,16 @@ export const publicRoutes = new Hono<AppContext>()
 async function loadPage(env: Env, code: string) {
   const row = await env.DB.prepare('SELECT tenant_id, config FROM qr_pages WHERE code = ? AND published = 1').bind(code).first<{ tenant_id: string; config: string }>()
   const tenant = row && (await loadTenant(env, row.tenant_id))
-  if (!row || !tenant || tenant.status !== 'active' || !(await loadModules(env, tenant.id)).qr) throw notFound()
-  return { tenant, config: qrConfigSchema.parse(JSON.parse(row.config)) }
+  const modules = tenant && (await loadModules(env, tenant.id))
+  if (!row || !tenant || tenant.status !== 'active' || !modules?.qr) throw notFound()
+  return { tenant, modules, config: qrConfigSchema.parse(JSON.parse(row.config)) }
 }
 
 publicRoutes.get('/qr/:code', async (c) => {
   await limitByIp(c, 'public-read', 120, 60)
-  const { tenant, config } = await loadPage(c.env, c.req.param('code'))
+  const { tenant, modules, config } = await loadPage(c.env, c.req.param('code'))
+  // Says that there is an invitation, never from whom.
+  const program = modules.referral && c.req.query('r') && (await referrerOf(c.env, tenant.id, c.req.query('r'))) ? await loadProgram(c.env, tenant.id) : null
   const { contact } = tenant.settings
   return c.json({
     name: tenant.name,
@@ -40,6 +44,7 @@ publicRoutes.get('/qr/:code', async (c) => {
     website: contact.website,
     bookingUrl: config.showBooking ? contact.bookingUrl : '',
     showCheckin: config.showCheckin,
+    referralPoints: program?.active ? program.referralPoints : 0,
     consentText: Object.fromEntries(Object.entries(CONSENT_TEXT).map(([l, text]) => [l, text.replace('{business}', tenant.name)])),
   })
 })
@@ -54,7 +59,7 @@ publicRoutes.post('/qr/:code/checkin', requireSameOrigin, async (c) => {
   if (!contact.email && !contact.phone) throw new ApiError(422, 'validation_failed', [{ path: 'email', code: 'contact_required' }])
   const channels = b.marketingChannels.filter((ch) => (ch === 'email' ? contact.email : contact.phone))
   await c.env.DB.prepare(
-    `INSERT INTO checkins (id, tenant_id, first_name, last_name, email, phone, language, consents, consent_text, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO checkins (id, tenant_id, first_name, last_name, email, phone, language, consents, consent_text, referral_code, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       newId(),
@@ -66,6 +71,7 @@ publicRoutes.post('/qr/:code/checkin', requireSameOrigin, async (c) => {
       b.language,
       JSON.stringify([...new Set(channels)]),
       channels.length ? `${CONSENT_TEXT_VERSION}/${b.language}: ${CONSENT_TEXT[b.language].replace('{business}', tenant.name)}` : '',
+      (await referrerOf(c.env, tenant.id, b.referralCode)) ? b.referralCode : null,
       new Date().toISOString(),
     )
     .run()
@@ -178,6 +184,8 @@ publicRoutes.post('/unsubscribe/:token', async (c) => {
 
 // --- Private feedback ---
 
+const reviewUrl = async (env: Env, tenant: Tenant) => ((await loadModules(env, tenant.id)).reviews ? tenant.settings.contact.reviewUrl : '')
+
 async function readFeedbackToken(env: Env, token: string) {
   const parts = await readToken(env.APP_SECRET, 'feedback', token)
   const tenant = parts && (await loadTenant(env, parts[0]!))
@@ -195,7 +203,7 @@ async function readFeedbackToken(env: Env, token: string) {
 publicRoutes.get('/feedback/:token', async (c) => {
   await limitByIp(c, 'public-read', 120, 60)
   const f = await readFeedbackToken(c.env, c.req.param('token'))
-  return c.json({ businessName: f.tenant.name, language: f.language ?? f.tenant.defaultLanguage, answered: f.answered === 1 })
+  return c.json({ businessName: f.tenant.name, language: f.language ?? f.tenant.defaultLanguage, answered: f.answered === 1, reviewUrl: f.answered === 1 ? await reviewUrl(c.env, f.tenant) : '' })
 })
 
 publicRoutes.post('/feedback', requireSameOrigin, async (c) => {
@@ -208,5 +216,36 @@ publicRoutes.post('/feedback', requireSameOrigin, async (c) => {
     .bind(newId(), f.tenant.id, f.customer_id, f.appointmentId, b.rating, b.comment, new Date().toISOString())
     .run()
   if (r.meta.changes === 0) throw new ApiError(409, 'already_answered')
-  return c.json({ ok: true }, 201)
+  // The same for every rating: asking only happy customers for a public review would mislead others.
+  return c.json({ ok: true, reviewUrl: await reviewUrl(c.env, f.tenant) }, 201)
+})
+
+// --- Loyalty card ---
+
+/** First name, points and rewards for whoever holds the personal link. Nothing can be changed or spent here. */
+publicRoutes.get('/card/:token', async (c) => {
+  await limitByIp(c, 'public-read', 120, 60)
+  const parts = await readToken(c.env.APP_SECRET, 'loyalty_card', c.req.param('token'))
+  const tenant = parts && (await loadTenant(c.env, parts[0]!))
+  if (!parts || !tenant || tenant.status !== 'active') throw notFound()
+  const [modules, program, merged] = await Promise.all([
+    loadModules(c.env, tenant.id),
+    loadProgram(c.env, tenant.id),
+    c.env.DB.prepare('SELECT customer_id FROM customer_aliases WHERE tenant_id = ? AND old_id = ?').bind(tenant.id, parts[1]!).first<string>('customer_id'),
+  ])
+  if (!modules.loyalty || !program.active) throw notFound()
+  const customer = await getCustomer(c.env, tenant.id, merged ?? parts[1]!)
+  const balance = await balanceOf(c.env, tenant.id, customer.id)
+  const { results: rewards } = await c.env.DB.prepare('SELECT name, points FROM loyalty_rewards WHERE tenant_id = ? AND active = 1 ORDER BY points, name').bind(tenant.id).all<{ name: string; points: number }>()
+  return c.json({
+    businessName: tenant.name,
+    language: customer.language ?? tenant.defaultLanguage,
+    firstName: customer.first_name,
+    balance,
+    pointsPerVisit: program.pointsPerVisit,
+    rewards,
+    bookingUrl: tenant.settings.contact.bookingUrl,
+    referralPoints: program.referralPoints,
+    referralUrl: modules.referral && program.referralPoints > 0 ? await referralUrl(c.env, tenant.id, customer.id) : null,
+  })
 })

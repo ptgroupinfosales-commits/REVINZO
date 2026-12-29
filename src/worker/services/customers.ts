@@ -15,6 +15,7 @@ export interface CustomerRow {
   phone: string | null
   language: Language | null
   preferred_staff_id: string | null
+  birthday: string | null
   notes: string
   source: string
   external_source: string | null
@@ -28,6 +29,8 @@ export interface CustomerFields extends Contact {
   lastName: string
   language: Language | null
   preferredStaffId: string | null
+  /** Left out where the source does not know it. */
+  birthday?: string | null
   notes: string
 }
 
@@ -73,9 +76,9 @@ export function insertCustomerStatement(
 ): D1PreparedStatement {
   const at = new Date().toISOString()
   return env.DB.prepare(
-    `INSERT INTO customers (id, tenant_id, first_name, last_name, email, phone, language, preferred_staff_id, notes, source, external_source, external_id, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).bind(id, tenantId, f.firstName, f.lastName, f.email, f.phone, f.language, f.preferredStaffId, f.notes, source, external?.source ?? null, external?.id ?? null, at, at)
+    `INSERT INTO customers (id, tenant_id, first_name, last_name, email, phone, language, preferred_staff_id, birthday, notes, source, external_source, external_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).bind(id, tenantId, f.firstName, f.lastName, f.email, f.phone, f.language, f.preferredStaffId, f.birthday ?? null, f.notes, source, external?.source ?? null, external?.id ?? null, at, at)
 }
 
 export function tagStatements(env: Env, tenantId: string, customerId: string, tags: string[]): D1PreparedStatement[] {
@@ -97,9 +100,9 @@ export async function updateCustomerStatements(
 ): Promise<D1PreparedStatement[]> {
   return [
     env.DB.prepare(
-      `UPDATE customers SET first_name = ?, last_name = ?, email = ?, phone = ?, language = ?, preferred_staff_id = ?, notes = ?, updated_at = ?
+      `UPDATE customers SET first_name = ?, last_name = ?, email = ?, phone = ?, language = ?, preferred_staff_id = ?, birthday = ?, notes = ?, updated_at = ?
        WHERE tenant_id = ? AND id = ?`,
-    ).bind(f.firstName, f.lastName, f.email, f.phone, f.language, f.preferredStaffId, f.notes, new Date().toISOString(), tenantId, before.id),
+    ).bind(f.firstName, f.lastName, f.email, f.phone, f.language, f.preferredStaffId, f.birthday === undefined ? before.birthday : f.birthday, f.notes, new Date().toISOString(), tenantId, before.id),
     ...(await contactChangeStatements(env, tenantId, before.id, before, f, actorId, source)),
   ]
 }
@@ -166,7 +169,7 @@ export async function eraseCustomer(
 export async function exportCustomer(env: Env, tenantId: string, id: string): Promise<Record<string, unknown>> {
   const customer = await getCustomer(env, tenantId, id)
   const q = (sql: string) => env.DB.prepare(sql).bind(tenantId, id)
-  const [tags, appointments, consents, consentEvents, messages, feedback, checkins, campaigns, consentRequests] = await env.DB.batch([
+  const [tags, appointments, consents, consentEvents, messages, feedback, checkins, campaigns, consentRequests, loyalty, referrals] = await env.DB.batch([
     q('SELECT tag FROM customer_tags WHERE tenant_id = ? AND customer_id = ?'),
     q(`SELECT a.start_at, a.status, a.source, s.name AS service, m.name AS staff FROM appointments a
        LEFT JOIN services s ON s.tenant_id = a.tenant_id AND s.id = a.service_id
@@ -175,11 +178,14 @@ export async function exportCustomer(env: Env, tenantId: string, id: string): Pr
     q('SELECT channel, purpose, status, updated_at FROM consents WHERE tenant_id = ? AND customer_id = ?'),
     q('SELECT channel, purpose, action, source, evidence, created_at, confirmed_at FROM consent_events WHERE tenant_id = ? AND customer_id = ? ORDER BY created_at'),
     q('SELECT kind, channel, purpose, status, reason, subject, body, created_at, dispatched_at FROM messages WHERE tenant_id = ? AND customer_id = ? ORDER BY created_at'),
-    q('SELECT rating, comment, created_at FROM feedback WHERE tenant_id = ? AND customer_id = ?'),
+    q('SELECT rating, comment, note, created_at FROM feedback WHERE tenant_id = ? AND customer_id = ?'),
     q('SELECT first_name, last_name, email, phone, language, consents, consent_text, status, created_at FROM checkins WHERE tenant_id = ? AND customer_id = ?'),
     q(`SELECT c.name, c.status FROM campaign_recipients r JOIN campaigns c ON c.id = r.campaign_id AND c.tenant_id = r.tenant_id
        WHERE r.tenant_id = ? AND r.customer_id = ?`),
     q('SELECT source, evidence, created_at, expires_at FROM consent_requests WHERE tenant_id = ? AND customer_id = ?'),
+    q('SELECT kind, points, note, created_at FROM loyalty_entries WHERE tenant_id = ? AND customer_id = ? ORDER BY created_at'),
+    // Other people stay out of it: only that and when.
+    q(`SELECT CASE WHEN customer_id = ?2 THEN 'was_invited' ELSE 'invited_someone' END AS role, created_at FROM referrals WHERE tenant_id = ?1 AND ?2 IN (customer_id, referrer_id)`),
   ])
   return {
     exportedAt: new Date().toISOString(),
@@ -193,6 +199,8 @@ export async function exportCustomer(env: Env, tenantId: string, id: string): Pr
     checkins: checkins!.results,
     campaigns: campaigns!.results,
     consentRequests: consentRequests!.results,
+    loyalty: loyalty!.results,
+    referrals: referrals!.results,
   }
 }
 

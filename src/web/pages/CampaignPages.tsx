@@ -82,6 +82,7 @@ interface Draft {
   rules: SegmentRules
   content: MessageContent
   scheduledAt: string | null
+  controlPercent: number
 }
 
 export function NewCampaignPage() {
@@ -109,6 +110,7 @@ export function NewCampaignPage() {
                     rules: segment?.rules ?? { ...noRules(), retention: [audience === 'inactive' ? 'inactive' : 'due'] },
                     content: first?.content ?? { en: { subject: '', body: '' } },
                     scheduledAt: null,
+                    controlPercent: 0,
                   }}
                 />
               )
@@ -196,6 +198,13 @@ function CampaignEditor({ id, initial, templates, segments, onSaved }: { id?: st
               </SelectField>
             )}
             <RulesEditor rules={draft.rules} onChange={(rules) => set({ rules })} />
+            <SelectField label={t('campaign.control')} hint={t('campaign.controlHint')} value={draft.controlPercent} onChange={(e) => set({ controlPercent: Number(e.target.value) })}>
+              {[...new Set([0, 10, 20, 30, 50, draft.controlPercent])].sort((a, b) => a - b).map((p) => (
+                <option key={p} value={p}>
+                  {p === 0 ? t('campaign.controlNone') : `${p}%`}
+                </option>
+              ))}
+            </SelectField>
           </div>
         </Card>
         <Card title={t('campaign.message')}>
@@ -232,8 +241,9 @@ function CampaignEditor({ id, initial, templates, segments, onSaved }: { id?: st
             <div className="stack">
               {result.stale && <Notice tone="bad">{t('error.data_stale')}</Notice>}
               <p className="big">
-                <strong>{result.eligible}</strong> {t('campaign.willReceive')}
+                <strong>{result.eligible - Math.floor((result.eligible * draft.controlPercent) / 100)}</strong> {t('campaign.willReceive')}
               </p>
+              {draft.controlPercent > 0 && <p className="hint">{t('campaign.controlCount', { n: Math.floor((result.eligible * draft.controlPercent) / 100) })}</p>}
               <p className="hint">{t('campaign.matched', { n: result.matched })}</p>
               {Object.keys(result.excluded).length > 0 && (
                 <ul className="facts-list">
@@ -285,7 +295,7 @@ export function CampaignPage() {
     }).then((ok) => ok && setConfirming(null))
   return (
     <Load {...detail}>
-      {({ campaign: c, recipientCount, recipients, statuses, results }) => {
+      {({ campaign: c, recipientCount, controlCount, recipients, statuses, results, comparison }) => {
         if (editing && c.status === 'draft') return <EditCampaign draft={c} onSaved={() => { setEditing(false); detail.reload() }} />
         const running = c.status === 'scheduled' || c.status === 'sending'
         return (
@@ -339,7 +349,10 @@ export function CampaignPage() {
                       {c.status !== 'draft' && (
                         <div>
                           <dt>{t('campaign.recipients')}</dt>
-                          <dd>{recipientCount}</dd>
+                          <dd>
+                            {recipientCount}
+                            {controlCount > 0 && <small className="block">{t('campaign.controlCount', { n: controlCount })}</small>}
+                          </dd>
                         </div>
                       )}
                     </dl>
@@ -360,6 +373,7 @@ export function CampaignPage() {
                       <p className="hint">{t('campaign.resultsHint')}</p>
                     </Card>
                   )}
+                  {comparison && <Comparison c={comparison} days={results.windowDays} />}
                   {recipients.length > 0 && (
                     <Card title={t('campaign.recipients')}>
                       <ul className="rows">
@@ -412,16 +426,42 @@ export function CampaignPage() {
   )
 }
 
+/** The only place that says something about the effect of a message, because only here a random group got none. */
+function Comparison({ c, days }: { c: NonNullable<CampaignDetail['comparison']>; days: number }) {
+  const { t, number, date } = useI18n()
+  const { business } = useBusiness()
+  const running = Date.parse(c.finalAt) > Date.now()
+  const row = (label: string, g: { customers: number; visited: number }) => (
+    <li>
+      <span>
+        {label}
+        <small>{t('campaign.visitedOf', { visited: g.visited, customers: g.customers })}</small>
+      </span>
+      <strong>{number(g.customers ? (g.visited / g.customers) * 100 : 0, 1)}%</strong>
+    </li>
+  )
+  return (
+    <Card title={t('campaign.comparison')}>
+      <ul className="rows">
+        {row(t('campaign.groupMessage'), c.messaged)}
+        {row(t('campaign.groupControl'), c.control)}
+      </ul>
+      <p>{running ? t('campaign.verdictWait', { date: date(c.finalAt, business.timezone) }) : t(`verdict.${c.verdict}`)}</p>
+      <p className="hint">{t('campaign.comparisonHint', { days })}</p>
+    </Card>
+  )
+}
+
 function EditCampaign({ draft, onSaved }: { draft: Draft & { id: string }; onSaved: () => void }) {
   const { t } = useI18n()
   const templates = useApi<{ templates: Template[] }>('/campaigns/templates')
   const segments = useApi<{ segments: Segment[] }>('/growth/segments')
-  const { name, channel, rules, content, scheduledAt } = draft
+  const { name, channel, rules, content, scheduledAt, controlPercent } = draft
   return (
     <>
       <PageHead title={t('campaign.edit')} back={{ to: '/campaigns', label: t('nav.campaigns') }} />
       <Load {...templates}>
-        {(d) => <CampaignEditor id={draft.id} initial={{ name, channel, rules, content, scheduledAt }} templates={d.templates} segments={segments.data?.segments ?? []} onSaved={onSaved} />}
+        {(d) => <CampaignEditor id={draft.id} initial={{ name, channel, rules, content, scheduledAt, controlPercent }} templates={d.templates} segments={segments.data?.segments ?? []} onSaved={onSaved} />}
       </Load>
     </>
   )

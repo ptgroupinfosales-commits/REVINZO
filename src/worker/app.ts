@@ -18,9 +18,11 @@ import { campaigns } from './routes/campaigns'
 import { care } from './routes/care'
 import { customers } from './routes/customers'
 import { growth } from './routes/growth'
+import { loyalty } from './routes/loyalty'
 import { platform } from './routes/platform'
 import { publicRoutes } from './routes/public'
 import { qr } from './routes/qr'
+import { reports } from './routes/reports'
 import { sync } from './routes/sync'
 
 const tooLarge = () => {
@@ -91,6 +93,8 @@ app.route('/growth', growth)
 app.route('/campaigns', campaigns)
 app.route('/care', care)
 app.route('/qr', qr)
+app.route('/loyalty', loyalty)
+app.route('/reports', reports)
 app.route('/sync', sync)
 
 app.notFound((c) => c.json({ error: { code: 'not_found' } }, 404))

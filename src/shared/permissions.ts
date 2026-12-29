@@ -1,6 +1,6 @@
 import type { Role } from './constants'
 
-const STAFF = ['customers.read', 'customers.write', 'visits.write', 'consent.write', 'checkins.manage', 'qr.read'] as const
+const STAFF = ['customers.read', 'customers.write', 'visits.write', 'consent.write', 'checkins.manage', 'qr.read', 'loyalty.redeem'] as const
 
 const MANAGER = [
   ...STAFF,
@@ -18,6 +18,8 @@ const MANAGER = [
   'catalog.write',
   'settings.read',
   'sending.pause',
+  'loyalty.read',
+  'loyalty.adjust',
 ] as const
 
 const OWNER = [

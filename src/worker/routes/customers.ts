@@ -187,7 +187,7 @@ customers.get('/:id', allow('customers.read'), async (c) => {
   ])
   const [snapshot] = await loadSnapshots(c.env, t, new Date(), [id])
   return c.json({
-    customer: { ...snapshot, notes: row.notes, source: row.source, updatedAt: row.updated_at },
+    customer: { ...snapshot, birthday: row.birthday, notes: row.notes, source: row.source, updatedAt: row.updated_at },
     appointments: appointments!.results,
     consents: consents!.results,
     consentEvents: events!.results,

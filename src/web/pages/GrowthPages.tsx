@@ -1,31 +1,18 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { CARE_KINDS } from '../../shared/constants'
+import { CARE_KINDS, isPerCustomer } from '../../shared/constants'
 import { noRules } from '../../shared/domain/segment-defaults'
+import type { SegmentRules } from '../../shared/domain/segments'
+import type { MessageKey } from '../../shared/i18n'
 import { DEFAULT_CARE } from '../../shared/presets'
+import { GrowthTabs } from '../components/GrowthTabs'
 import { ChannelSelect, ContentEditor, Explanation, FreshnessNotice, RulesEditor } from '../components/shared'
-import { Badge, Button, ButtonLink, Card, Confirm, Empty, ErrorNotice, Load, Notice, PageHead, SelectField, Tabs, TextField } from '../components/ui'
+import { Badge, Button, ButtonLink, Card, Confirm, Empty, ErrorNotice, Load, Notice, PageHead, SelectField, TextArea, TextField } from '../components/ui'
 import { api } from '../lib/api'
 import { useAction, useApi } from '../lib/hooks'
 import { useI18n } from '../lib/i18n'
 import { useBusiness } from '../lib/session'
-import type { CareRule, Catalog, Recommendations, Segment } from '../lib/types'
-
-function GrowthTabs({ current }: { current: string }) {
-  const { t } = useI18n()
-  const { can, has } = useBusiness()
-  return (
-    <Tabs
-      current={current}
-      items={[
-        { key: 'contact', to: '/growth', label: t('growth.contact') },
-        { key: 'segments', to: '/growth/segments', label: t('growth.segments') },
-        ...(can('care.read') && has('care') ? [{ key: 'care', to: '/growth/care', label: t('growth.care') }] : []),
-        ...(can('feedback.manage') && has('feedback') ? [{ key: 'feedback', to: '/growth/feedback', label: t('feedback.title') }] : []),
-      ]}
-    />
-  )
-}
+import type { CareRule, Catalog, FeedbackList, Recommendations, Segment } from '../lib/types'
 
 export function GrowthPage() {
   const { t } = useI18n()
@@ -85,6 +72,14 @@ export function GrowthPage() {
     </>
   )
 }
+
+/** Starting points for the most common questions. They only fill in the form; every rule stays visible and can be changed. */
+const EXAMPLES: [MessageKey, Partial<SegmentRules>][] = [
+  ['segments.regulars', { minVisits: 5, lastVisitWithinDays: 90 }],
+  ['segments.oneVisit', { minVisits: 1, maxVisits: 1, excludeBooked: true }],
+  ['segments.formerRegulars', { minVisits: 3, retention: ['inactive'] }],
+  ['segments.pointSavers', { minPoints: 50 }],
+]
 
 export function SegmentsPage() {
   const { t } = useI18n()
@@ -148,6 +143,24 @@ export function SegmentsPage() {
           }}
         >
           <h2>{t('segments.new')}</h2>
+          <div className="stack">
+            <p className="hint">{t('segments.examples')}</p>
+            <div className="actions">
+              {EXAMPLES.map(([key, example]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className="pill"
+                  onClick={() => {
+                    setName(t(key))
+                    setRules({ ...noRules(), ...example })
+                  }}
+                >
+                  {t(key)}
+                </button>
+              ))}
+            </div>
+          </div>
           <TextField label={t('field.name')} value={name} onChange={(e) => setName(e.target.value)} maxLength={100} required />
           <RulesEditor rules={rules} onChange={setRules} />
           <ErrorNotice error={error} />
@@ -175,7 +188,7 @@ export function CarePage() {
       await fn()
       data.reload()
     }).then((ok) => ok && setEnabling(null))
-  const when = (r: CareRule) => (r.kind === 'rebook_reminder' ? t('care.whenDue') : t(r.kind === 'pre_service' ? 'care.before' : 'care.after', { n: r.offsetHours }))
+  const when = (r: CareRule) => (isPerCustomer(r.kind) ? t(r.kind === 'birthday' ? 'care.whenBirthday' : r.kind === 'win_back' ? 'care.whenInactive' : 'care.whenDue') : t(r.kind === 'pre_service' ? 'care.before' : 'care.after', { n: r.offsetHours }))
   return (
     <>
       <PageHead title={t('nav.growth')} />
@@ -284,15 +297,15 @@ function CareEditor({ rule, catalog, onDone }: { rule: CareRule; catalog?: Catal
       {rule.enabled && <Notice tone="warn">{t('care.editDisables')}</Notice>}
       <div className="cols">
         <ChannelSelect value={draft.channel} onChange={(channel) => setDraft({ ...draft, channel })} />
-        <SelectField label={t('field.service')} value={draft.serviceId ?? ''} onChange={(e) => setDraft({ ...draft, serviceId: e.target.value || null })}>
+        {rule.kind !== 'birthday' && <SelectField label={t('field.service')} value={draft.serviceId ?? ''} onChange={(e) => setDraft({ ...draft, serviceId: e.target.value || null })}>
           <option value="">{t('care.allServices')}</option>
           {catalog?.services.map((s) => (
             <option key={s.id} value={s.id}>
               {s.name}
             </option>
           ))}
-        </SelectField>
-        {rule.kind !== 'rebook_reminder' && (
+        </SelectField>}
+        {!isPerCustomer(rule.kind) && (
           <TextField label={t(rule.kind === 'pre_service' ? 'care.hoursBefore' : 'care.hoursAfter')} type="number" min={0} max={720} value={draft.offsetHours} onChange={(e) => setDraft({ ...draft, offsetHours: Number(e.target.value) })} required />
         )}
       </div>
@@ -311,54 +324,120 @@ function CareEditor({ rule, catalog, onDone }: { rule: CareRule; catalog?: Catal
 }
 
 export function FeedbackListPage() {
-  const { t, date } = useI18n()
-  const { business } = useBusiness()
-  const data = useApi<{ feedback: { id: string; rating: number; comment: string; handledAt: string | null; createdAt: string; customerId: string; customerName: string }[] }>('/care/feedback')
-  const { busy, run } = useAction()
+  const { t, number } = useI18n()
+  const data = useApi<FeedbackList>('/care/feedback')
   return (
     <>
       <PageHead title={t('nav.growth')} />
       <GrowthTabs current="feedback" />
       <Load {...data}>
-        {(d) =>
-          d.feedback.length === 0 ? (
-            <Empty>{t('feedback.none')}</Empty>
-          ) : (
-            <Card>
-              <ul className="rows">
-                {d.feedback.map((f) => (
-                  <li key={f.id} className="top">
-                    <span>
-                      <Link to={`/customers/${f.customerId}`}>{f.customerName}</Link>
-                      <span>{f.comment}</span>
-                      <small>{date(f.createdAt, business.timezone)}</small>
-                    </span>
-                    <span className="list-side">
-                      <Badge tone={f.rating <= 3 ? 'bad' : 'good'}>{f.rating}/5</Badge>
-                      {f.handledAt ? (
-                        <small>{t('feedback.handled')}</small>
-                      ) : (
-                        <Button
-                          variant="secondary"
-                          busy={busy}
-                          onClick={() =>
-                            void run(async () => {
-                              await api.post(`/care/feedback/${f.id}/handled`)
-                              data.reload()
-                            })
-                          }
-                        >
-                          {t('feedback.markHandled')}
-                        </Button>
-                      )}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </Card>
+        {(d) => {
+          if (d.feedback.length === 0) return <Empty>{t('feedback.none')}</Empty>
+          const total = d.ratings.reduce((n, r) => n + r.n, 0)
+          return (
+            <div className="stack-lg">
+              {total > 0 && (
+                <Card title={t('feedback.average', { days: d.days })}>
+                  <p className="big">
+                    <strong>{number(d.ratings.reduce((n, r) => n + r.rating * r.n, 0) / total, 1)}</strong> {t('feedback.outOf', { n: total })}
+                  </p>
+                  <ul className="ratings">
+                    {[5, 4, 3, 2, 1].map((rating) => {
+                      const n = d.ratings.find((r) => r.rating === rating)?.n ?? 0
+                      return (
+                        <li key={rating}>
+                          <span>{rating}/5</span>
+                          <span className="track" aria-hidden="true">
+                            {n > 0 && <span style={{ width: `${(n / total) * 100}%` }} />}
+                          </span>
+                          <strong>{n}</strong>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </Card>
+              )}
+              <Card>
+                <ul className="rows">
+                  {d.feedback.map((f) => (
+                    <FeedbackRow key={f.id} f={f} team={d.team} onSaved={data.reload} />
+                  ))}
+                </ul>
+              </Card>
+            </div>
           )
-        }
+        }}
       </Load>
     </>
+  )
+}
+
+function FeedbackRow({ f, team, onSaved }: { f: FeedbackList['feedback'][number]; team: FeedbackList['team']; onSaved: () => void }) {
+  const { t, date } = useI18n()
+  const { business } = useBusiness()
+  const { busy, error, run } = useAction()
+  const [editing, setEditing] = useState(false)
+  const save = (change: { assignedTo?: string | null; note?: string; handled?: boolean }) =>
+    void run(() => api.put(`/care/feedback/${f.id}`, { assignedTo: f.assignedTo, note: f.note, handled: f.handledAt !== null, ...change })).then((ok) => {
+      if (!ok) return
+      setEditing(false)
+      onSaved()
+    })
+  const responsible = team.find((m) => m.id === f.assignedTo)
+  return (
+    <li className="top">
+      <span>
+        <Link to={`/customers/${f.customerId}`}>{f.customerName}</Link>
+        <span>{f.comment}</span>
+        <small>
+          {date(f.createdAt, business.timezone)}
+          {responsible && ` · ${t('feedback.assignedTo', { name: responsible.name })}`}
+        </small>
+        {f.note && !editing && <small className="pre">{t('feedback.noteShown', { note: f.note })}</small>}
+      </span>
+      <span className="list-side">
+        <Badge tone={f.rating <= 3 ? 'bad' : 'good'}>{f.rating}/5</Badge>
+        {f.handledAt && <small>{t('feedback.handled')}</small>}
+      </span>
+      {editing ? (
+        <form
+          className="stack row-form"
+          onSubmit={(e) => {
+            e.preventDefault()
+            const x = new FormData(e.currentTarget)
+            save({ assignedTo: String(x.get('assigned')) || null, note: String(x.get('note')) })
+          }}
+        >
+          <SelectField label={t('feedback.responsible')} name="assigned" defaultValue={responsible?.id ?? ''}>
+            <option value="">{t('common.none')}</option>
+            {team.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+          </SelectField>
+          <TextArea label={t('feedback.note')} name="note" defaultValue={f.note} maxLength={1000} hint={t('feedback.noteHint')} />
+          <ErrorNotice error={error} />
+          <div className="actions">
+            <Button type="submit" busy={busy}>
+              {t('common.save')}
+            </Button>
+            <Button variant="secondary" onClick={() => setEditing(false)}>
+              {t('common.back')}
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <div className="actions row-form">
+          <Button variant="secondary" busy={busy} onClick={() => save({ handled: f.handledAt === null })}>
+            {t(f.handledAt ? 'feedback.reopen' : 'feedback.markHandled')}
+          </Button>
+          <Button variant="quiet" onClick={() => setEditing(true)}>
+            {t('feedback.followUp')}
+          </Button>
+          <ErrorNotice error={error} />
+        </div>
+      )}
+    </li>
   )
 }

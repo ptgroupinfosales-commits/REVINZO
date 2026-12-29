@@ -174,6 +174,7 @@ function BusinessSettings() {
           return (
             <>
               <TextField label={t('settings.bookingUrl')} type="url" value={s.contact.bookingUrl} placeholder="https://" error={errors['contact.bookingUrl']} onChange={(e) => contact({ bookingUrl: e.target.value })} hint={t('settings.bookingUrlHint')} />
+              <TextField label={t('settings.reviewUrl')} type="url" value={s.contact.reviewUrl} placeholder="https://" error={errors['contact.reviewUrl']} onChange={(e) => contact({ reviewUrl: e.target.value })} hint={t('settings.reviewUrlHint')} />
               <TextField label={t('field.website')} type="url" value={s.contact.website} placeholder="https://" error={errors['contact.website']} onChange={(e) => contact({ website: e.target.value })} />
               <TextField label={t('field.phone')} type="tel" value={s.contact.phone} maxLength={40} onChange={(e) => contact({ phone: e.target.value })} />
               <TextArea label={t('field.address')} value={s.contact.address} maxLength={300} onChange={(e) => contact({ address: e.target.value })} />
@@ -723,6 +724,7 @@ function AccountSettings() {
               ))}
             </SelectField>
           )}
+          <Link to="/businesses">{t('businesses.title')}</Link>
           {me.user.isPlatformAdmin && <Link to="/platform">{t('platform.title')}</Link>}
         </div>
       </Card>

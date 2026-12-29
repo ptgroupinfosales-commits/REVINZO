@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, Navigate } from 'react-router'
 import { WeeklyVisits } from '../components/WeeklyVisits'
+import { GettingStarted } from '../components/GettingStarted'
 import { Button, ButtonLink, Card, Load, Notice, PageHead, TextField } from '../components/ui'
 import { FreshnessNotice, ServiceRow } from '../components/shared'
 import { api } from '../lib/api'
@@ -116,6 +117,7 @@ function GrowthOverview() {
           return (
             <div className="overview">
               <FreshnessNotice freshness={o.freshness} />
+              <GettingStarted o={o} />
               <Card title={t('overview.actions')}>
                 {o.totalCustomers === 0 ? (
                   <div className="stack">

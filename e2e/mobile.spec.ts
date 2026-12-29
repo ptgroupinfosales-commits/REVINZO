@@ -9,7 +9,7 @@ for (const language of ['en', 'vi', 'nl', 'sk']) test(`every main page fits a ph
   const { haircut } = await newBusiness(page, 'A salon with quite a long business name')
   const { id } = await dueCustomer(page, haircut, 'Maximiliana')
   const { url } = await api<{ url: string }>(page, 'GET', '/qr')
-  const paths = ['/', '/customers', `/customers/${id}`, '/customers/new', '/customers/import', '/growth', '/growth/segments', '/growth/care', '/campaigns', '/campaigns/new', '/campaigns/outbox', '/qr', '/settings', '/settings/business', '/settings/services', '/settings/messaging', '/settings/sync', '/settings/privacy', '/settings/team', '/settings/modules', '/settings/audit', '/settings/account', '/confirm-signup/x', '/forgot-password', '/reset-password/x', '/verify-email/x', '/lost-code', '/recover/x', '/mailbox', url]
+  const paths = ['/', '/customers', `/customers/${id}`, '/customers/new', '/customers/import', '/growth', '/growth/segments', '/growth/care', '/growth/loyalty', '/growth/reports', '/businesses', '/growth/feedback', '/campaigns', '/campaigns/new', '/campaigns/outbox', '/qr', '/settings', '/settings/business', '/settings/services', '/settings/messaging', '/settings/sync', '/settings/privacy', '/settings/team', '/settings/modules', '/settings/audit', '/settings/account', '/confirm-signup/x', '/forgot-password', '/reset-password/x', '/verify-email/x', '/lost-code', '/recover/x', '/mailbox', url]
   await api(page, 'POST', '/auth/language', { language })
   await page.goto('/')
   await page.evaluate((l) => localStorage.setItem('revinzo.language', l), language)
