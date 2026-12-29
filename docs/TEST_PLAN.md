@@ -72,7 +72,7 @@ Files are in `test/integration` unless they start with `e2e` or `test/unit`.
 | Confirming an invitation and a sign-up with simulated email | `hosted`, `account-email`; `e2e/account` |
 | Rows read per page, remembered answers, changes visible at once | `reads` |
 | Database fails at every single step: no message twice, nothing half done | `recovery` |
-| 24 kinds of strange input in every field, ids of another business on every route, no session | `robustness` |
+| 25 kinds of strange input in every field, ids of another business on every route, no session | `robustness` |
 | Processor time | `node scripts/cpu.mjs`, by hand |
 
 ## Last results — 29 December 2026

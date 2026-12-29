@@ -11,12 +11,16 @@ merged). `git log -1` shows the latest commit. PRODUCTION does not exist.
 | Summary in Vietnamese | [REPORT_V1.1_VI.md](REPORT_V1.1_VI.md) |
 | Test results | [TEST_PLAN.md](TEST_PLAN.md) |
 | Open points | [KNOWN_ISSUES.md](KNOWN_ISSUES.md), [SECURITY.md](SECURITY.md) |
+| Proposed prices and resellers, in Vietnamese | [COMMERCIAL_PLAN_VI.md](COMMERCIAL_PLAN_VI.md) |
 | Measurements and the Free plan | [CLOUDFLARE_LIMITS.md](CLOUDFLARE_LIMITS.md) |
 
 ## State on 29 December 2026
 
 - No half-finished code. Migrations 0001 to 0013 are applied locally and on TEST.
 - Test results are in TEST_PLAN. TEST holds 84 customers, 292 visits, 2 businesses and 4 users, unchanged by the migrations.
+- TEST runs commit `f52675b`, Worker version `11a7b33e-b7d6-4a0f-99f2-2162d1bc6c25`. Later commits only change documentation.
+- Point before migration 0013, usable until 5 January 2027: bookmark `00000002-00000102-00005150-078d453b31233b65eaa43a1440ad807d`. The code of
+  `b9af86a` also works without going back in the database.
 - Restore points of the TEST database are kept by Cloudflare for 7 days on the Free plan. Restoring replaces the whole database, so only on the owner's word.
 - Loyalty and the two-step rule are off on TEST until an owner switches them on.
 
@@ -40,7 +44,7 @@ features), prices and payment, real messages.
 ## How to continue
 
 1. `git fetch origin develop/revinzo-v1 && git checkout develop/revinzo-v1 && git pull`
-2. `npm install`, then `npm run check`, then `npm run test:e2e`. Not at the same time: both use `dist`.
+2. `npm install`, then `npm run check`, then `npm run test:e2e` (about 4 minutes). Not at the same time: both use `dist`.
 3. Read CLAUDE.md, KNOWN_ISSUES and ROADMAP, and start with the first unfinished item. A new migration gets number 0014; never edit an older one.
 4. Before a migration on TEST: `npx wrangler d1 time-travel info DB --env test`, then `npx wrangler d1 migrations apply DB --env test --remote`.
 5. Deploying from a cloud session does not touch the secrets. Never print or replace `APP_SECRET` or `TEST_ACCESS_CODE`.
