@@ -11,6 +11,9 @@
 
 ## Behaviour to know
 
+- Browser translation is switched off on purpose. It translated only what was on the screen at that moment, so new parts stayed in the other
+  language. A language other than the four of the app is therefore not possible, also for customers on the QR page.
+- Names of services, tags and templates appear as the business typed them. A message preview is in the customer's language and says which.
 - In TEST the customer pages (QR, unsubscribe, preferences) also need the access code. Outside TEST they do not.
 - Merging customers cannot be undone. Two profiles that both come from the booking system cannot be merged here.
 - When merged profiles have different contact details, only those of the kept profile remain.

@@ -9,6 +9,16 @@ import { I18nProvider, initialLanguage } from './lib/i18n'
 import { SessionProvider } from './lib/session'
 import './styles.css'
 
+// Right after a new version goes live, a file of the old or new version can be missing for a moment. Loading the page
+// again gets a matching set. At most once a minute, so a real fault does not end in a loop.
+window.addEventListener('vite:preloadError', (e) => {
+  const last = Number(sessionStorage.getItem('revinzo.reloaded') ?? 0)
+  if (Date.now() - last < 60_000) return
+  sessionStorage.setItem('revinzo.reloaded', String(Date.now()))
+  e.preventDefault()
+  location.reload()
+})
+
 const language = initialLanguage()
 document.documentElement.lang = language
 const dict = await loadDictionary(language)

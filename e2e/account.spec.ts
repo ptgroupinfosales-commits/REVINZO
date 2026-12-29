@@ -133,3 +133,13 @@ test('a platform administrator sets up two-step sign-in before anything else', a
   await expect(page.getByText('Platform administrators cannot turn this off.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Turn off' })).toHaveCount(0)
 })
+
+for (const [when, file] of [['the texts', /assets\/en-.*\.js/], ['a page', /assets\/AuthPages-.*\.js/]] as const)
+  test(`recovers when ${when} did not load because a new version just went live`, async ({ page }) => {
+    let failed = 0
+    // What a server answers for a file it does not have (yet).
+    await page.route(file, (route) => (failed++ === 0 ? route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }) : route.fallback()))
+    await page.goto('/login')
+    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+    expect(failed).toBeGreaterThan(1)
+  })

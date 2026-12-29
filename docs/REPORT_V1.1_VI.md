@@ -12,6 +12,8 @@ chỉ chứa dữ liệu giả. Chưa có production, chưa gửi email thật, 
 | Xác thực hai bước | Bắt buộc với quản trị viên nền tảng. Mất điện thoại và mã khôi phục: khôi phục sau 3 ngày chờ |
 | Đồng ý nhận ưu đãi | Khách tự xác nhận qua email. Khách đã hủy nhận tin thì nhân viên không thể tự bật lại |
 | Email | Có bộ kết nối Brevo, mặc định là mô phỏng. Email tài khoản tách riêng với chiến dịch |
+| Ngôn ngữ | Hết lẫn ngôn ngữ, đổi ngôn ngữ ngay trên mọi trang, đã soát toàn bộ câu chữ (chưa phải người bản ngữ) |
+| Trang tổng quan | So sánh với kỳ trước, khách theo tình trạng, lượt ghé theo tuần; menu điện thoại gọn hơn |
 | Tác vụ nền | Có giới hạn theo gói Cloudflare, tự tiếp tục khi dở dang, chia lượt công bằng giữa các doanh nghiệp |
 | Môi trường TEST | Đã cấu hình `revinzo-test` và `revinzo-test-db`, có mã truy cập cho người thử nghiệm và bước kiểm tra trước khi triển khai |
 
@@ -20,8 +22,8 @@ chỉ chứa dữ liệu giả. Chưa có production, chưa gửi email thật, 
 | Kiểm tra | Kết quả |
 | --- | --- |
 | Typecheck, lint | Không lỗi |
-| Unit và integration | 211/211 đạt |
-| Trình duyệt (máy tính và điện thoại, bốn ngôn ngữ) | 30/30 đạt |
+| Unit và integration | 213/213 đạt |
+| Trình duyệt (máy tính và điện thoại, bốn ngôn ngữ) | 33/33 đạt |
 | Build, dry-run cho TEST | Đạt |
 | `npm audit` | 0 lỗ hổng đã biết |
 

@@ -47,6 +47,8 @@ export default {
     const { pathname } = new URL(request.url)
     if (pathname.startsWith('/api/')) return app.fetch(request, env, ctx)
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 })
+    // A missing script must not look like a page.
+    if (pathname.startsWith('/assets/') && !Object.hasOwn(files, pathname)) return new Response(null, { status: 404, headers: { 'cache-control': 'no-store' } })
     const file = Object.hasOwn(files, pathname) ? files[pathname] : files['/index.html']
     const h = new Headers({ 'content-type': file.type, 'cache-control': 'public, max-age=0, must-revalidate', etag: file.etag })
     for (const [prefix, list] of headers) if (pathname.startsWith(prefix)) for (const [k, v] of list) h.set(k, v)
