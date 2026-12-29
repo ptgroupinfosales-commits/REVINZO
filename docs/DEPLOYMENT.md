@@ -17,7 +17,8 @@
 1. A **separate Cloudflare account** for REVINZO. A token covers a whole account, so ABOOKBEAUTY and Smart Publish must not be in it.
    Open *Workers & Pages* once and choose the `workers.dev` name of the account.
 2. An API token with only **Workers Scripts: Edit** and **D1: Edit**, limited to this account, with an end date.
-3. A decision about the plan. On the Free plan signing in is not reliable; see [CLOUDFLARE_LIMITS.md](CLOUDFLARE_LIMITS.md).
+3. **Workers Paid**, chosen by the owner for TEST on 29 December 2026 and switched on by the owner in the Cloudflare dashboard. On the Free
+   plan signing in is not reliable; see [CLOUDFLARE_LIMITS.md](CLOUDFLARE_LIMITS.md).
 
 ### Values, and where they belong
 
@@ -36,8 +37,8 @@ Never in the repository, in a chat or on GitHub. Use different values for PRODUC
 npx wrangler d1 create revinzo-test-db
 ```
 
-Put the database id and the address (`PUBLIC_ORIGIN`, `https://revinzo-test.<name>.workers.dev`) in `wrangler.jsonc` under `env.test`. With a
-paid plan also set `WORKER_PLAN` to `paid`. Then check. This only reads, and stops when the account holds anything other than REVINZO:
+Put the database id and the address (`PUBLIC_ORIGIN`, `https://revinzo-test.<name>.workers.dev`) in `wrangler.jsonc` under `env.test`. `WORKER_PLAN`
+is `paid`; set it to `free` if the plan is not active. Then check. This only reads, and stops when the account holds anything other than REVINZO:
 
 ```bash
 npm run test-env:check

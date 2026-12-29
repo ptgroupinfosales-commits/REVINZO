@@ -15,7 +15,7 @@ merged). `git log -1` shows the latest commit. Nothing is deployed.
 ## Exact next steps
 
 1. Owner: create the separate Cloudflare account and the API token; see *What the owner prepares* in [DEPLOYMENT.md](DEPLOYMENT.md).
-2. Owner: decide about Workers Paid. On the Free plan signing in is not reliable.
+2. Owner: switch on Workers Paid in that account (chosen for TEST on 29 December 2026; `WORKER_PLAN` is already `paid` there).
 3. With approval: follow *TEST, step by step* in DEPLOYMENT. Then compare the hosted processor time with CLOUDFLARE_LIMITS.
 4. Owner: Brevo account and verified sender. Real email needs separate approval.
 5. Native speakers check the Vietnamese, Dutch and Slovak texts, account emails included.

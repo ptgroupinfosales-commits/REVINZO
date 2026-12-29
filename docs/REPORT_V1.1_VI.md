@@ -30,7 +30,7 @@ Smart Publish không bị động đến.
 **Không đủ tin cậy cho đăng nhập.** Gói Free cho 10 ms CPU mỗi yêu cầu. Trên máy phát triển, riêng việc băm mật khẩu mất khoảng 168 ms, tức gấp khoảng
 17 lần. Mức an toàn của mật khẩu được giữ nguyên. Tác vụ gửi tin nền thì vừa: khoảng 4 ms cho 10 tin.
 
-Khuyến nghị: dùng Workers Paid (từ 5 USD/tháng) trước khi có người phụ thuộc vào bản TEST. Gói này **chưa được bật**. Số liệu đầy đủ:
+Khuyến nghị: dùng Workers Paid (từ 5 USD/tháng) trước khi có người phụ thuộc vào bản TEST. Chủ dự án đã chọn gói này cho TEST ngày 29/12/2026, nhưng **chưa được bật**. Số liệu đầy đủ:
 [CLOUDFLARE_LIMITS.md](CLOUDFLARE_LIMITS.md).
 
 ## Lỗi bảo mật đã sửa
@@ -54,7 +54,7 @@ Việc rà soát do chính bên phát triển (một AI) thực hiện. **Đây 
 ## Cần bạn thực hiện
 
 1. Tạo tài khoản Cloudflare riêng cho REVINZO và API token chỉ có quyền *Workers Scripts: Edit* và *D1: Edit*.
-2. Quyết định có dùng Workers Paid hay không.
+2. Tự bật Workers Paid trong tài khoản đó.
 3. Sau này: tài khoản Brevo và địa chỉ người gửi đã xác minh.
 4. Xem Pull Request.
 

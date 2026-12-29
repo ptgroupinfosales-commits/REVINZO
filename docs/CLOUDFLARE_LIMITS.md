@@ -44,7 +44,8 @@ Processor time of our own code on the development machine (2.1 GHz Xeon), databa
 2. The background job fits the Free plan with the limits below.
 3. The overview, recommendations and campaign preview reach 10 ms at roughly 500 customers.
 
-**Recommendation:** Workers Paid before anyone depends on TEST. It has not been activated; that is the owner's decision.
+**Recommendation:** Workers Paid before anyone depends on TEST. The owner chose it for TEST on 29 December 2026 and switches it on in
+the Cloudflare dashboard. It is not active yet.
 
 ## Our own limits
 
