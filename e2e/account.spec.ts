@@ -81,6 +81,26 @@ test('losing the second step takes three days and can be cancelled', async ({ pa
   await expect(page.getByRole('button', { name: 'Cancel request' })).toHaveCount(0)
 })
 
+test('someone who was invited confirms the address in the app', async ({ page, browser }) => {
+  await newBusiness(page)
+  const email = `invited.${Date.now()}@example.com`
+  const { url } = await api<{ url: string }>(page, 'POST', '/business/team/invitations', { email, role: 'manager' })
+  const context = await browser.newContext()
+  const guest = await context.newPage()
+  await guest.goto(new URL(url).pathname)
+  await guest.getByLabel('Your name').fill('Mia')
+  await guest.getByLabel('Password').fill(PASSWORD)
+  await guest.getByRole('button', { name: 'Accept invitation' }).click()
+  await guest.getByText('Open the simulated mailbox').click()
+  const mail = guest.getByRole('listitem').filter({ hasText: email })
+  await mail.getByText(email).click()
+  await mail.getByRole('link').click()
+  await guest.getByRole('button', { name: 'Yes, confirm' }).click()
+  await guest.getByRole('link', { name: 'Go to start' }).click()
+  await expect(guest.getByText('Open the simulated mailbox')).toHaveCount(0)
+  await context.close()
+})
+
 test('a customer confirms offers from the mailbox', async ({ page, browser }) => {
   const { haircut } = await newBusiness(page, 'Salon Double', { doubleOptIn: true })
   const { id, email } = await dueCustomer(page, haircut, 'Dina')

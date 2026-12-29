@@ -13,6 +13,7 @@ import { ApiError } from '../lib/errors'
 import { log } from '../lib/log'
 import { newRecoveryCodes, newTotpSecret, openSecret, matchTotp, recoveryHash, sealSecret } from '../lib/totp'
 import { limitByIp, rateLimit } from '../lib/rate-limit'
+import { ownVerifyMails, rememberSignup, signupMails } from '../lib/test-mailbox'
 import { readBody } from '../lib/util'
 import { ACCOUNT_COLUMNS, createLink, findLink, proveIdentity, reauthenticate, sendNotice, sendVerification, spendCode, type AccountRow } from '../services/account'
 import { createBusinessStatements } from '../services/businesses'
@@ -39,6 +40,7 @@ auth.post('/signup', async (c) => {
   if (!email) throw badEmail()
   const passwordHash = await hashPassword(password)
   const { env } = c
+  await rememberSignup(c, email)
   inBackground(c, async () => {
     if (await env.DB.prepare('SELECT 1 FROM users WHERE email = ?').bind(email).first()) {
       return sendSystemEmail(env, { kind: 'already_registered', to: email, language: data.language, vars: { link: `${env.PUBLIC_ORIGIN}/login`, resetLink: `${env.PUBLIC_ORIGIN}/forgot-password` } })
@@ -52,6 +54,10 @@ auth.post('/signup', async (c) => {
   })
   return c.json({ ok: true }, 202)
 })
+
+/** Both exist only while emails are simulated, never in production. */
+auth.get('/signup/mails', async (c) => c.json({ emails: await signupMails(c) }))
+auth.get('/email/mails', requireUser, async (c) => c.json({ emails: await ownVerifyMails(c) }))
 
 auth.post('/signup/confirm', async (c) => {
   if (c.env.SIGNUP_ENABLED !== 'true') throw new ApiError(403, 'signup_disabled')

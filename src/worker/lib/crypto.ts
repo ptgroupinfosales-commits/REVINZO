@@ -12,11 +12,14 @@ export const sha256 = async (value: string): Promise<string> =>
   toHex(await crypto.subtle.digest('SHA-256', encoder.encode(value)))
 
 /** `scope` separates uses of the one application secret from each other. */
-export async function hmac(secret: string, scope: string, value: string): Promise<string> {
+export const hmac = async (secret: string, scope: string, value: string): Promise<string> => (await hmacAll(secret, scope, [value]))[0]!
+
+/** Many at once with the key prepared one time, which is most of the work. */
+export async function hmacAll(secret: string, scope: string, values: string[]): Promise<string[]> {
   const key = await crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, [
     'sign',
   ])
-  return toHex(await crypto.subtle.sign('HMAC', key, encoder.encode(`${scope}\n${value}`)))
+  return Promise.all(values.map(async (value) => toHex(await crypto.subtle.sign('HMAC', key, encoder.encode(`${scope}\n${value}`)))))
 }
 
 export function safeEqual(a: string, b: string): boolean {

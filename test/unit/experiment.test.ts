@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { isBirthday } from '../../src/shared/domain/birthday'
 import { compareGroups } from '../../src/shared/domain/experiment'
-import { birthdaysToday, matchingReturn, storedKind } from '../../src/worker/services/care'
+import { birthdaysToday, storedKind } from '../../src/worker/services/care'
 
 describe('comparison of two groups', () => {
   it('says nothing about small groups, however large the difference', () => {
@@ -35,6 +35,5 @@ describe('birthdays', () => {
   it('stores new kinds without changing the original list', () => {
     expect(storedKind('win_back')).toEqual({ kind: 'rebook_reminder', variant: 'win_back' })
     expect(storedKind('thank_you')).toEqual({ kind: 'thank_you', variant: null })
-    expect(matchingReturn([], 'win_back', null)).toEqual([])
   })
 })

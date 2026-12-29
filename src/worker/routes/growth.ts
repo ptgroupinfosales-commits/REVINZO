@@ -1,21 +1,21 @@
 import { Hono } from 'hono'
 import { CHANNELS, DAY_MS } from '../../shared/constants'
 import { isActionable } from '../../shared/domain/schedule'
-import { matchesSegment } from '../../shared/domain/segments'
 import { segmentSchema } from '../../shared/schemas'
 import type { AppContext } from '../env'
 import { allow, requireModule } from '../lib/auth'
 import { newId } from '../lib/crypto'
 import { notFound } from '../lib/errors'
 import { readBody } from '../lib/util'
-import { loadCustomersFor } from '../services/audience'
-import { loadFreshness, loadSnapshots } from '../services/snapshots'
+import { matches, segmentValues, settleFor } from '../services/audience'
+import { CUSTOMERS, loadFreshness, queryCustomers, toSnapshot, type SnapshotRow } from '../services/snapshots'
 
 export const growth = new Hono<AppContext>()
 growth.use(requireModule('growth'), allow('growth.read'))
 
 const PERIOD_DAYS = 30
 const WEEKS = 12
+const SHOWN = 200
 
 growth.get('/overview', async (c) => {
   const t = c.get('tenant')
@@ -46,29 +46,26 @@ growth.get('/overview', async (c) => {
   const visits = totals!.results[0] as { current: number; previous: number }
   const byWeek = new Map((weeks!.results as { weeksAgo: number; visits: number }[]).map((w) => [w.weeksAgo, w.visits]))
 
-  const snapshots = await loadSnapshots(c.env, t, now)
-  const { results: periodVisits } = await c.env.DB.prepare(
-    `SELECT customer_id AS id, SUM(start_at > ?2) AS current, SUM(start_at <= ?2) AS previous FROM appointments
-     WHERE tenant_id = ?1 AND customer_id IS NOT NULL AND status = 'completed' AND start_at <= ?3 AND start_at > ?4 GROUP BY customer_id`,
-  )
-    .bind(t.id, ago(PERIOD_DAYS), now.toISOString(), ago(PERIOD_DAYS * 2))
-    .all<{ id: string; current: number; previous: number }>()
-  const first = new Map(snapshots.map((s) => [s.id, s.retention.firstVisitAt]))
-  const stats = { newCustomers: 0, newCustomersPrevious: 0, returningCustomers: 0, returningCustomersPrevious: 0 }
-  for (const v of periodVisits) {
-    const f = first.get(v.id)
-    if (!f) continue
-    if (v.current > 0) stats[f > ago(PERIOD_DAYS) ? 'newCustomers' : 'returningCustomers']++
-    if (v.previous > 0) stats[f > ago(PERIOD_DAYS * 2) ? 'newCustomersPrevious' : 'returningCustomersPrevious']++
-  }
-  const by = (status: string) => snapshots.filter((s) => s.retention.status === status).length
+  const [statuses, periods] = (await queryCustomers(c.env, t, now, [
+    [`SELECT status, COUNT(*) AS n FROM ${CUSTOMERS} x GROUP BY status`],
+    [
+      `SELECT COALESCE(SUM(p.current > 0 AND k.first_visit_at > ?3), 0) AS newCustomers, COALESCE(SUM(p.current > 0 AND k.first_visit_at <= ?3), 0) AS returningCustomers,
+         COALESCE(SUM(p.previous > 0 AND k.first_visit_at > ?4), 0) AS newCustomersPrevious, COALESCE(SUM(p.previous > 0 AND k.first_visit_at <= ?4), 0) AS returningCustomersPrevious
+       FROM (SELECT customer_id, SUM(start_at > ?3) AS current, SUM(start_at <= ?3) AS previous FROM appointments
+             WHERE tenant_id = ?1 AND customer_id IS NOT NULL AND status = 'completed' AND start_at <= ?2 ->> '$.now' AND start_at > ?4 GROUP BY customer_id) p
+       JOIN customer_stats k ON k.tenant_id = ?1 AND k.customer_id = p.customer_id`,
+      ago(PERIOD_DAYS),
+      ago(PERIOD_DAYS * 2),
+    ],
+  ])) as [{ status: string; n: number }[], Record<string, number>[]]
+  const by = (status: string) => statuses.find((s) => s.status === status)?.n ?? 0
 
   return c.json({
     generatedAt: now.toISOString(),
     periodDays: PERIOD_DAYS,
     freshness: await loadFreshness(c.env, t, now),
-    totalCustomers: snapshots.length,
-    ...stats,
+    totalCustomers: statuses.reduce((sum, s) => sum + s.n, 0),
+    ...periods[0],
     completedVisits: visits.current,
     completedVisitsPrevious: visits.previous,
     due: by('due'),
@@ -92,24 +89,27 @@ growth.get('/recommendations', async (c) => {
   const t = c.get('tenant')
   const now = new Date()
   const freshness = await loadFreshness(c.env, t, now)
-  const snapshots = (await loadSnapshots(c.env, t, now)).filter((s) => s.retention.status === 'due' || s.retention.status === 'inactive')
-  const { results: consents } = await c.env.DB.prepare(`SELECT customer_id, channel FROM consents WHERE tenant_id = ? AND purpose = 'marketing' AND status = 'granted'`)
-    .bind(t.id)
-    .all<{ customer_id: string; channel: string }>()
-  const channelsBy = Map.groupBy(consents, (x) => x.customer_id)
-  const items = snapshots
-    .map((s) => {
-      const channels = CHANNELS.filter((ch) => channelsBy.get(s.id)?.some((x) => x.channel === ch) && (ch === 'email' ? s.email : s.phone))
-      return {
-        customer: { id: s.id, firstName: s.firstName, lastName: s.lastName },
-        retention: s.retention,
-        channels,
-        action: channels.length === 0 ? 'ask_consent' : s.retention.status === 'due' ? 'rebook' : 'win_back',
-      }
-    })
+  const lapsed = `FROM ${CUSTOMERS} x WHERE x.status IN ('due','inactive')`
+  const [rows, total] = await queryCustomers(c.env, t, now, [
     // Due customers first, most overdue at the top.
-    .sort((a, b) => a.retention.status.localeCompare(b.retention.status) || a.retention.dueAt!.localeCompare(b.retention.dueAt!))
-  return c.json({ freshness, actionable: isActionable(freshness), total: items.length, items: items.slice(0, 200) })
+    [
+      `SELECT x.*, (SELECT json_group_array(n.channel) FROM consents n WHERE n.tenant_id = ?1 AND n.customer_id = x.id AND n.purpose = 'marketing' AND n.status = 'granted') AS consented
+       ${lapsed} ORDER BY x.status, x.due_at, x.id LIMIT ${SHOWN}`,
+    ],
+    [`SELECT COUNT(*) AS n ${lapsed}`],
+  ])
+  const items = (rows as unknown as (SnapshotRow & { consented: string })[]).map((r) => {
+    const s = toSnapshot(r)
+    const consented = JSON.parse(r.consented) as string[]
+    const channels = CHANNELS.filter((ch) => consented.includes(ch) && (ch === 'email' ? s.email : s.phone))
+    return {
+      customer: { id: s.id, firstName: s.firstName, lastName: s.lastName },
+      retention: s.retention,
+      channels,
+      action: channels.length === 0 ? 'ask_consent' : s.retention.status === 'due' ? 'rebook' : 'win_back',
+    }
+  })
+  return c.json({ freshness, actionable: isActionable(freshness), total: total![0]!.n, items })
 })
 
 // --- Saved segments ---
@@ -119,12 +119,12 @@ growth.get('/segments', async (c) => {
   const now = new Date()
   const { results } = await c.env.DB.prepare('SELECT id, name, rules FROM segments WHERE tenant_id = ? ORDER BY name').bind(t.id).all<{ id: string; name: string; rules: string }>()
   const segments = results.map((r) => ({ ...r, rules: segmentSchema.shape.rules.parse(JSON.parse(r.rules)) }))
-  const snapshots = results.length ? await loadCustomersFor(c.env, t, segments.map((s) => s.rules), now) : []
-  return c.json({
-    segments: segments.map(({ rules, ...r }) => {
-      return { id: r.id, name: r.name, rules, count: snapshots.filter((s) => matchesSegment(s, rules, now)).length }
-    }),
-  })
+  if (segments.length === 0) return c.json({ segments })
+  const all = segments.map((s) => s.rules)
+  await settleFor(c.env, t.id, all)
+  // One pass over the customers, however many groups there are.
+  const [counts] = await queryCustomers(c.env, t, now, [[`SELECT ${all.map((r, i) => `COUNT(*) FILTER (WHERE ${matches(r, i)}) AS n${i}`).join(', ')} FROM ${CUSTOMERS} x`, segmentValues(all, now)]])
+  return c.json({ segments: segments.map((s, i) => ({ ...s, count: counts![0]![`n${i}`] })) })
 })
 
 growth.post('/segments', allow('campaigns.write'), async (c) => {

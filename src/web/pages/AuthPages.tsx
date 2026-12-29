@@ -93,7 +93,7 @@ export function SignupPage() {
         <div className="stack">
           <Notice tone="good">{t('signup.sent')}</Notice>
           <p>{t('signup.sentHint')}</p>
-          <MailboxHint />
+          <MailboxHint own="/auth/signup/mails" />
         </div>
       </AuthLayout>
     )

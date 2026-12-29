@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { api } from '../lib/api'
 import { useAction, useApi } from '../lib/hooks'
@@ -6,10 +6,20 @@ import { useI18n } from '../lib/i18n'
 import { useSession } from '../lib/session'
 import { Button, ErrorNotice, Load, Notice } from './ui'
 
-/** Says so when no real email leaves, so nobody waits for one. */
-export function MailboxHint() {
+type Config = { email: 'simulated' | 'sandbox' | 'live' | 'off'; mailbox: boolean; ownMail: boolean }
+
+/** Says so when no real email leaves, so nobody waits for one. `own` shows the simulated message to the person it is for. */
+export function MailboxHint({ own }: { own?: string }) {
   const { t } = useI18n()
-  const { data } = useApi<{ email: 'simulated' | 'sandbox' | 'live' | 'off'; mailbox: boolean }>('/config')
+  const { data } = useApi<Config>('/config')
+  if (data?.ownMail && own) {
+    return (
+      <>
+        <Notice tone="warn">{t('mailbox.simulated')}</Notice>
+        <Mailbox path={own} />
+      </>
+    )
+  }
   if (!data || data.email === 'live') return null
   return (
     <Notice tone="warn">
@@ -42,9 +52,22 @@ function withLinks(text: string): ReactNode[] {
 export function Mailbox({ path }: { path: string }) {
   const { t, dateTime } = useI18n()
   const mails = useApi<{ emails: { id: string; recipient: string; subject: string; body: string; createdAt: string }[] }>(path)
+  const waiting = mails.data?.emails.length === 0
+  const { reload } = mails
+  // The message is written a moment after the answer.
+  useEffect(() => {
+    if (!waiting) return
+    const id = setInterval(reload, 2000)
+    return () => clearInterval(id)
+  }, [waiting, reload])
   return (
     <div className="stack">
-      <p className="hint">{t('mailbox.hint')}</p>
+      <p className="hint">
+        {t('mailbox.hint')}{' '}
+        <button type="button" className="link" onClick={mails.reload}>
+          {t('common.refresh')}
+        </button>
+      </p>
       <Load {...mails}>
         {(d) =>
           d.emails.length === 0 ? (
@@ -78,19 +101,27 @@ export function VerifyNotice() {
   const { t } = useI18n()
   const { me } = useSession()
   const { busy, error, run } = useAction()
+  const { data: config } = useApi<Config>('/config')
+  const [sent, setSent] = useState(0)
   if (!me || me.user.emailVerified) return null
   return (
     <>
       <Notice
         tone="warn"
         action={
-          <Button variant="secondary" busy={busy} onClick={() => void run(() => api.post('/auth/email/send'))}>
+          <Button variant="secondary" busy={busy} onClick={() => void run(() => api.post('/auth/email/send')).then((ok) => ok && setSent((n) => n + 1))}>
             {t('verify.resend')}
           </Button>
         }
       >
         {t('verify.notice')}
       </Notice>
+      {config?.ownMail && (
+        <details open={sent > 0}>
+          <summary>{t('mailbox.open')}</summary>
+          <Mailbox key={sent} path="/auth/email/mails" />
+        </details>
+      )}
       <ErrorNotice error={error} />
     </>
   )

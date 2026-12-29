@@ -39,13 +39,15 @@ export const expiryOf = (env: Env, tenantId: string, customerId: string): Promis
 /**
  * Brings the ledger in line with the visits: adds points for new completed visits and referrals, and takes them back
  * when a visit turns out not to have happened. Visits change in many places (by hand, CSV, sync, undo), so this compares
- * instead of relying on each of them. Repeating it changes nothing. Without `ids` it covers the whole business.
+ * instead of relying on each of them. Repeating it changes nothing. Without `ids` it covers everyone in the business
+ * for whom something changed since the last time (customer_stats, migration 0010). Leaves the new balance there.
  */
 export function settleStatements(env: Env, tenantId: string, ids: string[] | null): D1PreparedStatement[] {
   const wanted = ids && JSON.stringify(ids)
   const at = new Date().toISOString()
+  // The plus signs make SQLite look up visits by customer instead of reading all since the start.
   // Two texts instead of one with OR: only then does SQLite read just the visits of these customers.
-  const only = (column: string) => (ids ? `${column} IN (SELECT value FROM json_each(?3))` : '?3 IS NULL')
+  const only = (column: string) => (ids ? `${column} IN (SELECT value FROM json_each(?3))` : `(?3 IS NULL AND ${column} IN (SELECT customer_id FROM customer_stats WHERE tenant_id = ?1 AND points_at <= ?2))`)
   const earned = `EXISTS (SELECT 1 FROM appointments a WHERE a.tenant_id = r.tenant_id AND a.customer_id = r.customer_id AND a.status = 'completed' AND a.start_at >= substr(r.created_at, 1, 10))`
   const run = (sql: string) => env.DB.prepare(sql).bind(tenantId, at, wanted)
   return [
@@ -53,7 +55,7 @@ export function settleStatements(env: Env, tenantId: string, ids: string[] | nul
       `INSERT INTO loyalty_entries (id, tenant_id, customer_id, kind, points, appointment_id, created_at)
        SELECT lower(hex(randomblob(16))), a.tenant_id, a.customer_id, 'visit', p.points_per_visit, a.id, ?2
        FROM loyalty_programs p JOIN appointments a ON a.tenant_id = p.tenant_id
-       WHERE p.tenant_id = ?1 AND p.active = 1 AND a.status = 'completed' AND a.customer_id IS NOT NULL AND a.start_at >= p.started_at AND ${only('a.customer_id')}
+       WHERE p.tenant_id = ?1 AND p.active = 1 AND +a.status = 'completed' AND a.customer_id IS NOT NULL AND +a.start_at >= p.started_at AND ${only('a.customer_id')}
          AND COALESCE((SELECT SUM(e.points) FROM loyalty_entries e WHERE e.tenant_id = ?1 AND e.appointment_id = a.id), 0) = 0`,
     ),
     run(
@@ -86,6 +88,11 @@ export function settleStatements(env: Env, tenantId: string, ids: string[] | nul
        FROM (SELECT e.customer_id, SUM(e.points) AS points, ${EXPIRES} AS at FROM ${EXPIRES_FROM} AND ${only('e.customer_id')} GROUP BY e.customer_id HAVING SUM(e.points) > 0) x
        WHERE x.at <= ?2`,
     ),
+    run(
+      `UPDATE customer_stats SET points = COALESCE((SELECT SUM(e.points) FROM loyalty_entries e WHERE e.tenant_id = ?1 AND e.customer_id = customer_stats.customer_id), 0),
+         points_at = COALESCE((SELECT ${EXPIRES} FROM ${EXPIRES_FROM} AND e.customer_id = customer_stats.customer_id GROUP BY e.customer_id HAVING SUM(e.points) > 0), '9999')
+       WHERE tenant_id = ?1 AND ${only('customer_id')}`,
+    ),
   ]
 }
 
@@ -95,15 +102,6 @@ export async function balanceOf(env: Env, tenantId: string, customerId: string):
     env.DB.prepare('SELECT COALESCE(SUM(points), 0) AS n FROM loyalty_entries WHERE tenant_id = ? AND customer_id = ?').bind(tenantId, customerId),
   ])
   return results.at(-1)!.results[0]!.n
-}
-
-/** Every customer with points. Settles first, so audiences see the same balance as the profile. */
-export async function allBalances(env: Env, tenantId: string): Promise<Map<string, number>> {
-  const results = await env.DB.batch<{ id: string; n: number }>([
-    ...settleStatements(env, tenantId, null),
-    env.DB.prepare('SELECT customer_id AS id, SUM(points) AS n FROM loyalty_entries WHERE tenant_id = ? GROUP BY customer_id').bind(tenantId),
-  ])
-  return new Map(results.at(-1)!.results.map((r) => [r.id, r.n]))
 }
 
 /** The personal page with points and rewards. Whoever has the link sees the first name and the points, nothing else. */

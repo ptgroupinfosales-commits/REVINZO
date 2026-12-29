@@ -30,10 +30,11 @@ Account emails and consent confirmations: EmailTransport (simulated, or Brevo)
 | One database, `tenant_id` on every row, composite foreign keys | Simple to run. The database itself refuses a link between two tenants |
 | Tenant from the session, membership read on every request | An id in a request can never select a business; removed members lose access at once |
 | Own sessions in D1, only token hashes stored | No paid identity service; sessions can be revoked |
-| Retention computed when read | Always explainable and current. See the size limit in KNOWN_ISSUES |
+| Visit figures per customer stored in `customer_stats`; the return status is computed from them in SQL when read | Fast with many customers. Triggers mark what changed and the next read refreshes it, so the figures cannot stay wrong. The status depends on today and on the settings, so it is not stored |
+| The rules for the return status exist twice: in SQL and in `test/reference` | Tests compare both on random histories |
 | Outbox table instead of a queue service | No paid product; atomic with the data; easy to inspect |
 | The job picks businesses with work, longest waiting first, within a query budget | One run has a database query limit; no business can block the others |
-| Limits follow the Cloudflare plan, with a stored place in long lists | A run that stops continues later. See CLOUDFLARE_LIMITS |
+| Limits follow the Cloudflare plan | A run that stops continues later. See CLOUDFLARE_LIMITS |
 | Account emails do not use the campaign outbox | A paused or limited campaign must not block a password reset, and the other way round |
 | Links are stored as hashes and spent inside the transaction | A copy of the database opens nothing; using a link twice at once works once |
 | An account starts only after the emailed link and the chosen password | Nobody can prepare an account on somebody else's address |

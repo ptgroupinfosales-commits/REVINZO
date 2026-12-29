@@ -19,7 +19,7 @@ describe('the source code', () => {
     /^DELETE FROM consent_requests WHERE token_hash = \?$/,
     /^UPDATE invitations SET accepted_at = \? WHERE id = \? AND accepted_at IS NULL$/,
     // The condition is a constant that starts with the tenant.
-    /^SELECT c\.id, .* FROM customers c WHERE \$\{where\}/,
+    /^SELECT (c\.id\b.*|COUNT\(\*\) AS n) FROM customers c WHERE \$\{where\}/,
   ]
 
   it('names the business in every query on data of a business', () => {

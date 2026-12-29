@@ -13,11 +13,11 @@ import { ApiError, notFound } from '../lib/errors'
 import { countMessages, limitsOf, messagesLeftToday } from '../lib/limits'
 import { readBody } from '../lib/util'
 import { MockMessageProvider } from '../providers/mock-message-provider'
-import { buildAudience } from '../services/audience'
+import { buildAudience, freezeAudience, segmentValues } from '../services/audience'
 import { planCare } from '../services/care'
 import { processTenant, renderMessage } from '../services/delivery'
 import { assertLinksWork } from '../services/links'
-import { loadFreshness } from '../services/snapshots'
+import { loadFreshness, refreshStats, statusConfig } from '../services/snapshots'
 
 export const campaigns = new Hono<AppContext>()
 campaigns.use(requireModule('growth'))
@@ -38,17 +38,6 @@ interface CampaignRow {
   approved_at: string | null
   started_at: string | null
   created_at: string
-}
-
-/** Fisher–Yates with secure random numbers. */
-function shuffle<T>(items: T[]): T[] {
-  const list = [...items]
-  const random = crypto.getRandomValues(new Uint32Array(list.length))
-  for (let i = list.length - 1; i > 0; i--) {
-    const j = random[i]! % (i + 1)
-    ;[list[i], list[j]] = [list[j]!, list[i]!]
-  }
-  return list
 }
 
 async function getCampaign(env: Env, tenantId: string, id: string): Promise<CampaignRow> {
@@ -105,13 +94,13 @@ campaigns.post('/preview', allow('campaigns.write'), async (c) => {
   const audience = await buildAudience(c.env, t, b.rules, b.channel, now)
   const freshness = await loadFreshness(c.env, t, now)
   const qrCode = await c.env.DB.prepare('SELECT code FROM qr_pages WHERE tenant_id = ?').bind(t.id).first<string>('code')
-  const sample = audience.eligible[0] ?? { id: 'preview', firstName: 'Anna', language: t.defaultLanguage }
+  const sample = audience.sample[0] ?? { id: 'preview', firstName: 'Anna', language: t.defaultLanguage }
   const message = await renderMessage(c.env, t, b.content, sample, b.channel, 'marketing', { qrCode })
   return c.json({
     matched: audience.matched,
-    eligible: audience.eligible.length,
+    eligible: audience.eligible,
     excluded: audience.excluded,
-    recipients: audience.eligible.slice(0, 25).map((s) => ({ id: s.id, name: `${s.firstName} ${s.lastName}`.trim(), status: s.retention.status })),
+    recipients: audience.sample.map((s) => ({ id: s.id, name: `${s.firstName} ${s.lastName}`.trim(), status: s.retention.status })),
     // The working unsubscribe link of a real customer must not leak into a preview.
     message: { language: message.language, subject: message.subject, body: message.body.replace(/\/([up])\/\S+/g, '/$1/…') },
     stale: needsFreshData(b.rules) && !isActionable(freshness),
@@ -190,10 +179,7 @@ campaigns.post('/:id/submit', allow('campaigns.write'), async (c) => {
   await assertLinksWork(c.env, t, c.get('modules'), content)
   if (needsFreshData(rules) && !isActionable(await loadFreshness(c.env, t, now))) throw new ApiError(409, 'data_stale')
   const audience = await buildAudience(c.env, t, rules, row.channel, now)
-  if (audience.eligible.length === 0) throw new ApiError(409, 'no_recipients')
-  // Drawn at random when the audience is frozen, so nobody can choose who is left out.
-  const control = new Set(shuffle(audience.eligible.map((s) => s.id)).slice(0, Math.floor((audience.eligible.length * row.control_percent) / 100)))
-  const recipients = audience.eligible.length - control.size
+  if (audience.eligible === 0) throw new ApiError(409, 'no_recipients')
   const at = now.toISOString()
   const mine = `EXISTS (SELECT 1 FROM campaigns WHERE id = ?2 AND tenant_id = ?1 AND status = 'pending_approval' AND submitted_at = ?3)`
   const result = await c.env.DB.batch([
@@ -202,20 +188,14 @@ campaigns.post('/:id/submit', allow('campaigns.write'), async (c) => {
       `UPDATE campaigns SET status = 'pending_approval', submitted_by = ?, submitted_at = ?, updated_at = ? WHERE tenant_id = ? AND id = ? AND status = 'draft' AND rules = ? AND channel = ? AND content = ? AND control_percent = ?`,
     ).bind(c.get('user').id, at, at, t.id, row.id, row.rules, row.channel, row.content, row.control_percent),
     c.env.DB.prepare(`DELETE FROM campaign_recipients WHERE tenant_id = ?1 AND campaign_id = ?2 AND ${mine}`).bind(t.id, row.id, at),
-    c.env.DB.prepare(
-      `INSERT INTO campaign_recipients (tenant_id, campaign_id, customer_id, control) SELECT ?1, ?2, value ->> 'id', value ->> 'control' FROM json_each(?4) WHERE ${mine}`,
-    ).bind(t.id, row.id, at, JSON.stringify(audience.eligible.map((s) => ({ id: s.id, control: control.has(s.id) ? 1 : 0 })))),
-    auditStatement(c.env.DB, {
-      tenantId: t.id,
-      actorId: c.get('user').id,
-      action: 'campaign.submitted',
-      targetType: 'campaign',
-      targetId: row.id,
-      metadata: { recipients, control: control.size },
-    }),
+    refreshStats(c.env, t.id, now),
+    c.env.DB.prepare(freezeAudience(rules, row.channel)).bind(t.id, statusConfig(t, now), segmentValues([rules], now), row.channel, row.id, row.control_percent, at),
+    c.env.DB.prepare('SELECT COALESCE(SUM(control = 0), 0) AS recipients, COALESCE(SUM(control), 0) AS control FROM campaign_recipients WHERE tenant_id = ? AND campaign_id = ?').bind(t.id, row.id),
   ])
   if (result[0]!.meta.changes === 0) throw new ApiError(409, 'campaign_not_editable')
-  return c.json({ recipients, control: control.size })
+  const { recipients, control } = result.at(-1)!.results[0] as { recipients: number; control: number }
+  await auditStatement(c.env.DB, { tenantId: t.id, actorId: c.get('user').id, action: 'campaign.submitted', targetType: 'campaign', targetId: row.id, metadata: { recipients, control } }).run()
+  return c.json({ recipients, control })
 })
 
 campaigns.post('/:id/approve', allow('campaigns.approve'), async (c) => {
@@ -274,7 +254,7 @@ campaigns.post('/process', allow('campaigns.write'), async (c) => {
   const t = c.get('tenant')
   const now = new Date()
   const limits = limitsOf(c.env)
-  if (c.get('modules').care && !t.sendingPaused) await planCare(c.env, t, now, { after: '', size: limits.customers })
+  if (c.get('modules').care && !t.sendingPaused) await planCare(c.env, t, now, true)
   const summary = await processTenant(c.env, t, c.get('modules'), new MockMessageProvider(c.env.DB), now, Math.min(limits.manual, await messagesLeftToday(c.env, now)))
   if (summary.claimed) await countMessages(c.env, now, summary.claimed)
   return c.json(summary)

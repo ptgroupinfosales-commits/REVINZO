@@ -61,6 +61,7 @@ try {
 
   const draft = { name: 'Bench', channel: 'email', rules: { retention: ['due'] }, content: { en: { subject: 'Hi', body: 'Hi {{first_name}}' } } }
   const rows = []
+  if (process.env.PROGRESS) console.error('loaded')
   const measure = async (label, method, url, body, runs = 5) => {
     const all = []
     for (let i = 0; i < runs; i++) all.push(await call(method, url, body))
@@ -68,6 +69,8 @@ try {
     rows.push({ request: label, 'median ms': Math.round(ms[Math.floor(runs / 2)]), 'slowest ms': Math.round(ms.at(-1)), KB: Math.round(all[0].kb) })
     return all[0].data
   }
+  // The rows went in behind the back of the app, as after an update of the app: the first reader pays for everyone.
+  await measure('First read after everything changed', 'GET', '/growth/overview', undefined, 1)
   await measure('Session', 'GET', '/auth/me')
   await measure('Overview', 'GET', '/growth/overview')
   await measure('Recommendations', 'GET', '/growth/recommendations')
@@ -79,6 +82,8 @@ try {
   await measure('Possible duplicates', 'GET', '/customers/duplicates')
   await measure('Reports', 'GET', '/reports')
   await measure('My businesses', 'GET', '/auth/businesses')
+  await call('POST', '/growth/segments', { name: 'Regulars', rules: { retention: ['due'], minVisits: 3 } })
+  await measure('Segments', 'GET', '/growth/segments')
   await call('PUT', '/loyalty/program', { active: true, pointsPerVisit: 10, referralPoints: 0 })
   wrangler('d1', 'execute', 'DB', '--local', '--command', `UPDATE loyalty_programs SET started_at = '2000-01-01T00:00:00.000Z'`)
   await measure('Loyalty, first count', 'GET', '/loyalty', undefined, 1)
@@ -86,6 +91,8 @@ try {
   await measure('Loyalty of one customer', 'GET', '/loyalty/customers/c5')
   await measure('Campaign preview', 'POST', '/campaigns/preview', draft)
   const { data } = await call('POST', '/campaigns', draft)
+  await call('POST', '/business/suppressions', { channel: 'email', address: 'someone@example.com' })
+  await measure('Preview after the first blocked address', 'POST', '/campaigns/preview', draft, 1)
   await measure('Campaign submit', 'POST', `/campaigns/${data.id}/submit`, {}, 1)
   await call('POST', `/campaigns/${data.id}/approve`, {})
   await call('PUT', '/business/settings', await call('GET', '/business/settings').then((r) => ({ ...r.data.settings, messaging: { ...r.data.settings.messaging, quietHoursEnabled: false } })))

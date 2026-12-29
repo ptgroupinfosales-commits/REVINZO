@@ -127,7 +127,7 @@ describe('scheduled job', () => {
     expect(await deliveries(b)).toBe(8)
   })
 
-  it('plans reminders to return page by page and continues where it stopped', async () => {
+  it('plans reminders to return for everyone in one run, and repeating it adds none', async () => {
     const b = await createBusiness()
     await fill(b, 320)
     const service = await serviceId(b)
@@ -145,7 +145,7 @@ describe('scheduled job', () => {
       await tick(new Date(start + i * 60_000), 'free')
       seen.push(await planned())
     }
-    expect(seen).toEqual([150, 300, 320, 320])
+    expect(seen).toEqual([320, 320, 320, 320])
   })
 
   it('does not send while the business is stopped', async () => {

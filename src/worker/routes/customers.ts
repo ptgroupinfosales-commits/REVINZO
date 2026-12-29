@@ -24,7 +24,7 @@ import {
 } from '../services/customers'
 import { commitImport, getImport, previewImport, rollbackImport } from '../services/imports'
 import { mergeCustomers } from '../services/merge'
-import { loadSnapshots } from '../services/snapshots'
+import { CUSTOMERS, loadSnapshots, queryCustomers } from '../services/snapshots'
 
 export const customers = new Hono<AppContext>()
 const PAGE_SIZE = 25
@@ -37,34 +37,37 @@ customers.get('/', allow('customers.read'), async (c) => {
   const t = c.get('tenant')
   const where = `c.tenant_id = ?1 AND (?2 = '' OR EXISTS (SELECT 1 FROM customer_tags t WHERE t.tenant_id = ?1 AND t.customer_id = c.id AND t.tag = ?2))`
   const order = 'ORDER BY c.first_name COLLATE NOCASE, c.last_name COLLATE NOCASE, c.id'
+  const from = (page - 1) * PAGE_SIZE
   const tagList = c.env.DB.prepare('SELECT tag, COUNT(*) AS count FROM customer_tags WHERE tenant_id = ? GROUP BY tag ORDER BY tag').bind(t.id)
   const answer = (list: CustomerSnapshot[], total: number, tags: D1Result) => c.json({ customers: list, total, page, pageSize: PAGE_SIZE, tags: tags.results })
-  const slice = <T>(items: T[]) => items.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const load = (ids: string[]) => loadSnapshots(c.env, t, new Date(), ids)
 
-  // Searching without accents and the computed return status cannot be done in SQL, so they look at every customer.
-  if (q || status) {
-    const [rows, tags] = await c.env.DB.batch([c.env.DB.prepare(`SELECT c.id, c.first_name AS firstName, c.last_name AS lastName, c.email, c.phone FROM customers c WHERE ${where} ${order}`).bind(t.id, tag), tagList])
-    const matches = searchMatcher(q)
-    const ids = (rows!.results as { id: string; firstName: string; lastName: string; email: string | null; phone: string | null }[]).filter(matches).map((r) => r.id)
-    const load = async (wanted: string[]) => {
-      const byId = new Map((await loadSnapshots(c.env, t, new Date(), wanted)).map((s) => [s.id, s]))
-      return wanted.map((id) => byId.get(id)).filter((s) => s !== undefined)
-    }
-    if (!status) return answer(await load(slice(ids)), ids.length, tags!)
-    const list = (await load(ids)).filter((s) => s.retention.status === status)
-    return answer(slice(list), list.length, tags!)
+  // Searching without accents cannot be done in SQL, so it reads every name.
+  const search = async () => {
+    const rows = await c.env.DB.prepare(`SELECT c.id, c.first_name AS firstName, c.last_name AS lastName, c.email, c.phone FROM customers c WHERE ${where} ${order}`).bind(t.id, tag).all<{ id: string; firstName: string; lastName: string; email: string | null; phone: string | null }>()
+    return rows.results.filter(searchMatcher(q)).map((r) => r.id)
   }
-  const [rows, tags] = await c.env.DB.batch([
-    c.env.DB.prepare(`SELECT c.id, COUNT(*) OVER () AS total FROM customers c WHERE ${where} ${order} LIMIT ?3 OFFSET ?4`).bind(t.id, tag, PAGE_SIZE, (page - 1) * PAGE_SIZE),
+  if (q || status) {
+    let ids: string[] | null = q ? await search() : null
+    if (status) {
+      const [rows] = await queryCustomers(c.env, t, new Date(), [
+        [
+          `SELECT x.id FROM ${CUSTOMERS} x WHERE x.status = ?3 AND (?4 = '' OR EXISTS (SELECT 1 FROM customer_tags g WHERE g.tenant_id = ?1 AND g.customer_id = x.id AND g.tag = ?4)) ORDER BY x.first_name COLLATE NOCASE, x.last_name COLLATE NOCASE, x.id`,
+          status,
+          tag,
+        ],
+      ])
+      const wanted = ids && new Set(ids)
+      ids = rows!.map((r) => r.id as string).filter((id) => !wanted || wanted.has(id))
+    }
+    return answer(await load(ids!.slice(from, from + PAGE_SIZE)), ids!.length, await tagList.all())
+  }
+  const [rows, total, tags] = await c.env.DB.batch([
+    c.env.DB.prepare(`SELECT c.id FROM customers c WHERE ${where} ${order} LIMIT ?3 OFFSET ?4`).bind(t.id, tag, PAGE_SIZE, from),
+    c.env.DB.prepare(`SELECT COUNT(*) AS n FROM customers c WHERE ${where}`).bind(t.id, tag),
     tagList,
   ])
-  const found = rows!.results as { id: string; total: number }[]
-  const byId = new Map((await loadSnapshots(c.env, t, new Date(), found.map((r) => r.id))).map((s) => [s.id, s]))
-  return answer(
-    found.map((r) => byId.get(r.id)).filter((s) => s !== undefined),
-    found[0]?.total ?? 0,
-    tags!,
-  )
+  return answer(await load((rows!.results as { id: string }[]).map((r) => r.id)), (total!.results[0] as { n: number }).n, tags!)
 })
 
 customers.post('/', allow('customers.write'), async (c) => {

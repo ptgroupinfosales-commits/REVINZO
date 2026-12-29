@@ -8,8 +8,8 @@ const EMAILS = { account: 150, consent: 120 }
  * for the whole account; both were measured, see docs/CLOUDFLARE_LIMITS.md. Unfinished work continues in the next minute.
  */
 const LIMITS = {
-  free: { queries: 300, businesses: 10, messages: 10, batch: 5, manual: 10, messagesPerDay: 2000, customers: 150, erase: 10, careEveryMs: 15 * 60_000, rebookEveryMs: 6 * 3_600_000 - 5 * 60_000, emailsPerDay: EMAILS },
-  paid: { queries: 600, businesses: 500, messages: 1000, batch: 30, manual: 100, messagesPerDay: 1_000_000, customers: 2000, erase: 25, careEveryMs: 5 * 60_000, rebookEveryMs: 55 * 60_000, emailsPerDay: EMAILS },
+  free: { queries: 300, businesses: 10, messages: 10, batch: 5, manual: 10, messagesPerDay: 2000, erase: 10, careEveryMs: 15 * 60_000, rebookEveryMs: 6 * 3_600_000 - 5 * 60_000, emailsPerDay: EMAILS },
+  paid: { queries: 600, businesses: 500, messages: 1000, batch: 30, manual: 100, messagesPerDay: 1_000_000, erase: 25, careEveryMs: 5 * 60_000, rebookEveryMs: 55 * 60_000, emailsPerDay: EMAILS },
 }
 
 export type Limits = (typeof LIMITS)['free']

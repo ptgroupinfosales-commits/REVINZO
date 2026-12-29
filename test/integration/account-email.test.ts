@@ -18,7 +18,7 @@ describe('signing up', () => {
     expectCode(await login(email), 401, 'invalid_credentials')
     // Whoever owns the mailbox but did not choose the password cannot approve an account made by someone else.
     expectCode(await c.post('/auth/signup/confirm', { token, password: 'not-this-password' }), 401, 'password_wrong')
-    expect(c.cookie).toBe('')
+    expect(c.cookie).not.toContain('revinzo_session')
     await c.ok('POST', '/auth/signup/confirm', { token, password: PASSWORD })
     expect((await c.ok('GET', '/auth/me')).user).toMatchObject({ email, emailVerified: true })
     expectCode(await new Client().post('/auth/signup/confirm', { token, password: PASSWORD }), 404, 'link_invalid')

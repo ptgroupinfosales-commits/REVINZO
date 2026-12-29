@@ -25,8 +25,8 @@ loyalty.get('/', allow('loyalty.read'), async (c) => {
          COUNT(*) FILTER (WHERE kind = 'redeemed') AS rewards, COUNT(DISTINCT customer_id) AS members, COALESCE(SUM(points), 0) AS open FROM loyalty_entries WHERE tenant_id = ?`,
     ).bind(t),
     c.env.DB.prepare(
-      `SELECT c.id, trim(c.first_name || ' ' || c.last_name) AS name, SUM(e.points) AS points FROM loyalty_entries e JOIN customers c ON c.tenant_id = e.tenant_id AND c.id = e.customer_id
-       WHERE e.tenant_id = ? GROUP BY c.id HAVING SUM(e.points) > 0 ORDER BY points DESC, name LIMIT 20`,
+      `SELECT c.id, trim(c.first_name || ' ' || c.last_name) AS name, k.points FROM customer_stats k JOIN customers c ON c.tenant_id = k.tenant_id AND c.id = k.customer_id
+       WHERE k.tenant_id = ? AND k.points > 0 ORDER BY k.points DESC, name LIMIT 20`,
     ).bind(t),
     c.env.DB.prepare(
       `SELECT COUNT(*) AS invited, COUNT(DISTINCT referrer_id) AS referrers, COALESCE(SUM(EXISTS (SELECT 1 FROM appointments a WHERE a.tenant_id = r.tenant_id AND a.customer_id = r.customer_id AND a.status = 'completed')), 0) AS visited

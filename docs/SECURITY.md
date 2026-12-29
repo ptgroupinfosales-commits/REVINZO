@@ -66,6 +66,7 @@ Read again: accounts, email links, two-step sign-in, consent, merging, delivery,
 | Many fake requests from different networks can use up the daily limit of account emails | Medium | Open: needs a limit or challenge on the Cloudflare edge before public sign-up opens |
 | An invitation shows whether the invited address already has an account | Low | Accepted: the page must ask for the right password |
 | Platform administrators can read the simulated mailbox of TEST, including links of other testers | Low | Accepted for TEST; does not exist in production |
+| On TEST, whoever signs up can open the sign-up link in the same browser, so an address on TEST proves nothing | Low | Accepted: invented people only, behind the access code; does not exist in production or with real email |
 | Consent brought in by an import is taken from the file | Low | Accepted: evidence is stored, and it never lifts an opt-out |
 
 ## Before production

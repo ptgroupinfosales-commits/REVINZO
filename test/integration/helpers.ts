@@ -193,7 +193,7 @@ export async function run(b: Business, at = new Date(), provider: MessageProvide
   return processTenant(env, tenant, await loadModules(env, b.id), provider, at)
 }
 export async function plan(b: Business, at = new Date()): Promise<void> {
-  await planCare(env, (await loadTenant(env, b.id))!, at, { after: '', size: 5000 })
+  await planCare(env, (await loadTenant(env, b.id))!, at, true)
 }
 
 export interface MessageRecord {

@@ -43,10 +43,10 @@
 
 ## Scale
 
-- Return status is computed when it is read. With 10,000 customers and 80,000 visits the
-  slowest pages took about 0.4 seconds locally; hosted times for that size are not known. Store it when that becomes too slow.
-- Reports and the loyalty page read all visits of the business. At the size above they took about 0.8 and 0.7 seconds, and use a noticeable
-  part of the daily reading limit of D1 on the Free plan when opened often.
+- Tested locally with 50,000 customers and 300,000 visits: every page works. Reports take about 2 seconds, the first loyalty count about 3, and
+  the first page after a change to all visits about 2.6. Everything else stays below one second. Hosted times are not known.
+- Reports read all visits of the last year. On the Free plan the daily reading limit of D1 allows few such views for a large business; see
+  CLOUDFLARE_LIMITS.
 - With paid limits the schedule sends about 240 messages per minute for all businesses together. More needs a queue. With Free limits it is 10 per minute
   and 2,000 per day.
 - On the Free plan customers without visits are deleted automatically at most 10 at a time, every 6 hours.

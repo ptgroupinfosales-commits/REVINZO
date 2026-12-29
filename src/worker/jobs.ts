@@ -36,8 +36,8 @@ export async function runScheduledJobs(rawEnv: Env, provider: MessageProvider, n
   const iso = now.toISOString()
   const ago = (ms: number) => new Date(now.getTime() - ms).toISOString()
   const { results } = await env.DB.prepare(
-    `SELECT id, sends, planned, hourly, rebook_cursor AS cursor FROM (
-       SELECT t.id, t.jobs_ran_at, t.rebook_cursor,
+    `SELECT id, sends, planned, hourly FROM (
+       SELECT t.id, t.jobs_ran_at,
          t.sending_paused = 0 AND (
            t.id IN (SELECT tenant_id FROM messages WHERE status = 'queued' AND next_attempt_at <= ?1)
            OR t.id IN (SELECT tenant_id FROM messages WHERE status IN ('leased','dispatching') AND lease_until < ?1)
@@ -45,7 +45,7 @@ export async function runScheduledJobs(rawEnv: Env, provider: MessageProvider, n
            OR t.id IN (SELECT c.tenant_id FROM campaigns c WHERE c.status = 'sending' AND NOT EXISTS (
                 SELECT 1 FROM messages m WHERE m.tenant_id = c.tenant_id AND m.campaign_id = c.id AND m.status IN ('queued','leased','dispatching')))
          ) AS sends,
-         (t.planned_at IS NULL OR t.planned_at <= ?2 OR t.rebook_cursor IS NOT NULL) AND (
+         (t.planned_at IS NULL OR t.planned_at <= ?2) AND (
            (t.sending_paused = 0 AND t.id IN (SELECT tenant_id FROM care_rules WHERE enabled = 1))
            OR COALESCE(t.settings ->> '$.privacy.customerRetentionMonths', 0) > 0) AS planned,
          (t.hourly_ran_at IS NULL OR t.hourly_ran_at <= ?3) AS hourly
@@ -53,7 +53,7 @@ export async function runScheduledJobs(rawEnv: Env, provider: MessageProvider, n
      WHERE sends OR planned ORDER BY jobs_ran_at IS NOT NULL, jobs_ran_at LIMIT ?4`,
   )
     .bind(iso, ago(limits.careEveryMs), ago(limits.rebookEveryMs), limits.businesses)
-    .all<{ id: string; sends: number; planned: number; hourly: number; cursor: string | null }>()
+    .all<{ id: string; sends: number; planned: number; hourly: number }>()
   if (results.length === 0) return
 
   let left = Math.min(limits.messages, await messagesLeftToday(env, now))
@@ -78,15 +78,14 @@ export async function runScheduledJobs(rawEnv: Env, provider: MessageProvider, n
     return more
   }
 
-  for (const { id, sends, planned, hourly, cursor } of results) {
+  for (const { id, sends, planned, hourly } of results) {
     if (!room()) break
     if (left <= 0 && !planned) continue
     try {
       // First, so a business that keeps failing moves to the back of the line.
       await env.DB.prepare(
         `UPDATE tenants SET jobs_ran_at = ?1, planned_at = CASE WHEN ?2 = 1 THEN ?1 ELSE planned_at END,
-           hourly_ran_at = CASE WHEN ?3 = 1 THEN ?1 ELSE hourly_ran_at END,
-           rebook_cursor = CASE WHEN ?3 = 1 THEN '' ELSE rebook_cursor END WHERE id = ?4`,
+           hourly_ran_at = CASE WHEN ?3 = 1 THEN ?1 ELSE hourly_ran_at END WHERE id = ?4`,
       )
         .bind(iso, planned ? 1 : 0, planned && hourly ? 1 : 0, id)
         .run()
@@ -95,9 +94,7 @@ export async function runScheduledJobs(rawEnv: Env, provider: MessageProvider, n
       const modules = await loadModules(env, id)
       // What is planned here goes out in the next minute.
       if (planned) {
-        const after = hourly ? '' : cursor
-        const next = modules.care && !tenant.sendingPaused ? await planCare(env, tenant, now, after === null ? null : { after, size: limits.customers }) : null
-        if (next !== after) await env.DB.prepare('UPDATE tenants SET rebook_cursor = ? WHERE id = ?').bind(next, id).run()
+        if (modules.care && !tenant.sendingPaused) await planCare(env, tenant, now, hourly === 1)
       }
       if (sends) round.push(...(await send([{ tenant, modules }])))
       const months = tenant.settings.privacy.customerRetentionMonths

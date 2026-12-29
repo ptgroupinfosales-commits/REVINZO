@@ -9,11 +9,11 @@ import { allow, requireModule } from '../lib/auth'
 import { newId } from '../lib/crypto'
 import { ApiError, notFound } from '../lib/errors'
 import { readBody } from '../lib/util'
-import { birthdaysToday, CARE_COLUMNS, matchingReturn, storedKind, type CareRuleRow } from '../services/care'
+import { birthdaysToday, CARE_COLUMNS, RETURN_STATUS, RETURNING, storedKind, type CareRuleRow } from '../services/care'
 import { contactBlock, loadConsentState } from '../services/consent'
 import { assertInTenant, getCustomer, type CustomerRow } from '../services/customers'
 import { assertLinksWork } from '../services/links'
-import { loadSnapshots } from '../services/snapshots'
+import { queryCustomers } from '../services/snapshots'
 
 export const care = new Hono<AppContext>()
 care.use(requireModule('care'))
@@ -84,7 +84,8 @@ care.get('/rules/:id/preview', allow('care.read'), async (c) => {
     return c.json({ matchingNow: n })
   }
   if (rule.kind !== 'rebook_reminder' && rule.kind !== 'win_back') return c.json({ matchingNow: null })
-  return c.json({ matchingNow: matchingReturn(await loadSnapshots(c.env, t, new Date()), rule.kind, rule.service_id).length })
+  const [rows] = await queryCustomers(c.env, t, new Date(), [[`SELECT COUNT(*) AS n ${RETURNING}`, RETURN_STATUS[rule.kind], rule.service_id]])
+  return c.json({ matchingNow: rows![0]!.n })
 })
 
 care.post('/rules/:id/enable', allow('care.approve'), async (c) => {

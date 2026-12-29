@@ -66,7 +66,7 @@ app.use(requireTestAccess)
 /** What the sign-in pages need to say about email. */
 app.get('/config', (c) => {
   const mode = emailTransport(c.env)?.mode ?? 'off'
-  return c.json({ email: mode, mailbox: isOwnComputer(c) && mode === 'simulated', signup: c.env.SIGNUP_ENABLED === 'true' })
+  return c.json({ email: mode, mailbox: isOwnComputer(c) && mode === 'simulated', ownMail: c.env.APP_ENV !== 'production' && mode === 'simulated', signup: c.env.SIGNUP_ENABLED === 'true' })
 })
 
 /** The simulated mailbox holds working links, so without signing in it opens only on the developer's own computer. */

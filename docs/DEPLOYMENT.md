@@ -1,7 +1,7 @@
 # Deployment
 
 **TEST runs on the Cloudflare Free plan as a demo since 29 December 2026:** <https://revinzo-test.revinzo.workers.dev>, in the separate account
-`REVINZO-TEST`. Database `revinzo-test-db` (Western Europe), migrations 0001 to 0009, invented demo data. PRODUCTION does not exist.
+`REVINZO-TEST`. Database `revinzo-test-db` (Western Europe), migrations 0001 to 0010, invented demo data. PRODUCTION does not exist.
 
 **The owner still has to choose `TEST_ACCESS_CODE`.** The first value was random and was not kept. In the Cloudflare dashboard: Worker
 `revinzo-test`, *Settings*, *Variables and Secrets*, edit `TEST_ACCESS_CODE`, at least 16 characters.
@@ -87,7 +87,8 @@ npm run test-env:deploy-bundled
 
 ### First account
 
-Open the address, enter the access code and sign up. Email is simulated, so read the link from the database:
+Open the address, enter the access code and sign up. Email is simulated: the page shows the sign-up link in the same browser, and someone who was
+invited finds the link to confirm the address inside the app. Links for a new password or a lost second step are never shown there; read them from the database:
 
 ```bash
 npx wrangler d1 execute DB --env test --remote --command "SELECT recipient, subject, body FROM mock_emails ORDER BY created_at DESC LIMIT 5"

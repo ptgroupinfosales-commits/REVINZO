@@ -1,6 +1,6 @@
 import type { Channel, Purpose } from '../../shared/constants'
 import type { Env } from '../env'
-import { hmac, newId } from '../lib/crypto'
+import { hmac, hmacAll, newId } from '../lib/crypto'
 
 export type ConsentSource = 'staff' | 'qr_checkin' | 'import' | 'unsubscribe' | 'preferences_page'
 export type BlockReason = 'no_address' | 'no_consent' | 'opted_out' | 'suppressed'
@@ -146,6 +146,33 @@ export async function loadConsentState(env: Env, tenantId: string, channel: Chan
     suppressed: new Map(suppressions.results.map((r) => [r.address_hash, r.reason])),
   }
 }
+
+/**
+ * Fills in the hashes that are compared with the list of blocked addresses. Only customers who are new or have a new address
+ * lack them, and without blocked addresses nobody needs them. An address that changed meanwhile is left for the next time.
+ */
+export async function addressKeys(env: Env, tenantId: string, channel: Channel): Promise<void> {
+  const [address, key] = channel === 'email' ? ['email', 'email_key'] : ['phone', 'phone_key']
+  for (;;) {
+    const { results } = await env.DB.prepare(
+      `SELECT c.id, c.${address} AS address FROM customer_stats k JOIN customers c ON c.tenant_id = k.tenant_id AND c.id = k.customer_id
+       WHERE k.tenant_id = ?1 AND k.${key} IS NULL AND c.${address} <> '' AND EXISTS (SELECT 1 FROM suppressions WHERE tenant_id = ?1 AND channel = ?2) LIMIT ${KEYS_AT_ONCE}`,
+    )
+      .bind(tenantId, channel)
+      .all<{ id: string; address: string }>()
+    if (results.length === 0) return
+    const hashes = await hmacAll(env.APP_SECRET, 'suppression', results.map((r) => `${tenantId}:${r.address}`))
+    await env.DB.prepare(
+      `WITH v AS MATERIALIZED (SELECT value ->> 'id' AS id, value ->> 'address' AS address, value ->> 'key' AS key FROM json_each(?2))
+       UPDATE customer_stats SET ${key} = (SELECT v.key FROM v WHERE v.id = customer_id)
+       WHERE tenant_id = ?1 AND customer_id IN (SELECT c.id FROM v CROSS JOIN customers c ON c.tenant_id = ?1 AND c.id = v.id AND c.${address} = v.address)`,
+    )
+      .bind(tenantId, JSON.stringify(results.map((r, i) => ({ ...r, key: hashes[i] }))))
+      .run()
+    if (results.length < KEYS_AT_ONCE) return
+  }
+}
+const KEYS_AT_ONCE = 1000
 
 /** The one place that decides whether a customer may be contacted. Used by previews and by final delivery. */
 export async function contactBlock(

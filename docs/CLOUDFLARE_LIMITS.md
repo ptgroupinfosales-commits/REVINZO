@@ -22,18 +22,45 @@ Workers Paid starts at 5 US dollars per month and allows 30 seconds of processor
 Processor time of our own code on the development machine (2.1 GHz Xeon), database excluded. **Hosted values will differ.** Repeat with
 `node scripts/cpu.mjs [customers] [visits per customer]`.
 
-| Work | 500 customers, 4,000 visits | 3,000 customers, 24,000 visits |
-| --- | --- | --- |
-| Sign up | 206 ms | 251 ms |
-| Sign in | 189 ms | 176 ms |
-| Session check | 0.6 ms | 0.5 ms |
-| Customer list, one customer | about 1 ms | about 1 ms |
-| Ask for a new password | 0.9 ms | 1.0 ms |
-| Overview | 9.4 ms | 46 ms |
-| Recommendations | 7.3 ms | 48 ms |
-| Campaign preview | 8.7 ms | 49 ms |
-| Job with nothing to do | below 0.1 ms | below 0.1 ms |
-| Job that sends 10 messages (Free limits) | 4.2 ms | not measured |
+| Work | Before: 500 customers | Before: 3,000 customers | Now: 500 customers | Now: 10,000 customers |
+| --- | --- | --- | --- | --- |
+| Sign up | 206 ms | 251 ms | 171 ms | 186 ms |
+| Sign in | 189 ms | 176 ms | 168 ms | 163 ms |
+| Session check | 0.6 ms | 0.5 ms | 0.6 ms | 0.7 ms |
+| Overview | 9.4 ms | 46 ms | 0.8 ms | 1.4 ms |
+| Recommendations | 7.3 ms | 48 ms | 1.8 ms | 2.3 ms |
+| Campaign preview | 8.7 ms | 49 ms | 1.5 ms | 2.2 ms |
+| Job that sends messages (Free limits) | 4.2 ms | not measured | 5.3 ms | 5.2 ms |
+
+"Before" is version `03a4c67`, "now" keeps the visit figures of each customer in `customer_stats` and lets the database do the counting.
+
+## Measured with many customers
+
+29 December 2026, local machine, database included, six visits per customer, 200 other businesses beside it. Median of several requests in
+milliseconds; *once* means a single measurement. Repeat with `node scripts/bench.mjs <customers> 6 50`. **Hosted times will be longer.**
+
+| Request | 1,000 before | now | 10,000 before | now | 50,000 now |
+| --- | --- | --- | --- | --- | --- |
+| Overview | 43 | 23 | 254 | 59 | 276 |
+| Recommendations | 43 | 30 | 258 | 78 | 294 |
+| Customers, first page | 18 | 20 | 30 | 20 | 23 |
+| Customers, search | 21 | 24 | 49 | 43 | 151 |
+| Customers due to return | 41 | 22 | 277 | 47 | 171 |
+| One customer | 18 | 19 | 27 | 17 | 18 |
+| Reports | 76 | 44 | 601 | 328 | 1,950 |
+| Loyalty | 38 | 19 | 495 | 44 | 146 |
+| Loyalty, first count (once) | 70 | 65 | 1,107 | 730 | 3,095 |
+| Campaign preview | 47 | 40 | 254 | 107 | 416 |
+| Campaign submit (once) | 44 | 57 | 285 | 172 | 888 |
+| Export (once) | 39 | 43 | 253 | 174 | 742 |
+| First read after every visit changed (once) | – | 84 | – | 498 | 2,567 |
+
+At 50,000 the old version could not submit a campaign to everyone at all: the list of recipients was too long for one database parameter.
+There is therefore no complete "before" at that size.
+
+**Rows, not time, are the limit on Free.** The overview reads at least one row per customer. With 50,000 customers that is about 100 views
+per day before the 5 million rows are used up. That is an estimate from the size of the data, not a measurement on Cloudflare. A business of that
+size needs Workers Paid.
 
 ## Measured on hosted TEST, Free plan
 
@@ -57,7 +84,7 @@ Cloudflare thus tolerates single overruns, but stops them when they come close t
    takes about 168 ms, some 17 times the limit. Most attempts succeed at a calm pace, but any of them can end in an error. Weaker hashing was not considered acceptable. The built-in alternative, PBKDF2, is limited by Cloudflare to 100,000
    rounds, which is below current advice.
 2. The background job fits the Free plan with the limits below.
-3. The overview, recommendations and campaign preview reach 10 ms at roughly 500 customers.
+3. The overview, recommendations and campaign preview stay below 5 ms of our own processor time up to 10,000 customers.
 
 **Recommendation:** Free is enough for a demo with a few testers. Workers Paid before anyone depends on it. The owner decided on 29 December 2026
 to stay on Free for now.
@@ -72,10 +99,9 @@ In `src/worker/lib/limits.ts`, chosen by `WORKER_PLAN`. Anything other than `pai
 | Businesses | 10 | 500 |
 | Messages | 10 | 1,000 |
 | Messages for one business before the next has its turn | 5 | 30 |
-| Customers checked for a rebooking reminder | 150 | 2,000 |
 | **Messages per day, all businesses** | 2,000 | 1,000,000 |
 
 - Whoever waited longest goes first. Unfinished work continues in the next minute.
-- The place reached in a long customer list is stored, so a run that stops loses nothing.
+- Reminders to return are planned for all customers of a business in one statement.
 - Leases and unique keys prevent a second message when two runs overlap.
 - Emails about accounts and confirmations have their own limits: 150 and 120 per day, below the 300 of Brevo's free plan.

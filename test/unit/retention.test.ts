@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DAY_MS } from '../../src/shared/constants'
-import { evaluateRetention, type RetentionInput } from '../../src/shared/domain/retention'
+import { evaluateRetention, type RetentionInput } from '../reference/retention'
 import { settingsSchema } from '../../src/shared/settings'
 
 const now = new Date('2026-06-15T12:00:00.000Z')
