@@ -63,7 +63,8 @@ export async function mergeCustomers(env: Env, tenant: Tenant, keepId: string, o
     // Keeps later erasure complete: the import history then points to the profile that remains.
     sql('UPDATE import_rows SET entity_id = CASE entity_id WHEN ?3 THEN ?2 ELSE entity_id END, match_id = CASE match_id WHEN ?3 THEN ?2 ELSE match_id END WHERE tenant_id = ?1 AND ?3 IN (entity_id, match_id)'),
     sql('UPDATE customer_aliases SET customer_id = ?2 WHERE tenant_id = ?1 AND customer_id = ?3'),
-    sql('INSERT INTO customer_aliases (tenant_id, old_id, customer_id) VALUES (?1, ?3, ?2)'),
+    // A card link that was replaced before the merge stays dead.
+    sql('INSERT INTO customer_aliases (tenant_id, old_id, customer_id, card_version) SELECT tenant_id, id, ?2, card_version FROM customers WHERE tenant_id = ?1 AND id = ?3'),
     env.DB.prepare('DELETE FROM customers WHERE tenant_id = ? AND id = ?').bind(tenant.id, otherId),
     env.DB.prepare(
       `UPDATE customers SET last_name = ?, email = ?, phone = ?, language = ?, preferred_staff_id = ?, birthday = ?, notes = ?, external_source = ?, external_id = ?, created_at = ?, updated_at = ? WHERE tenant_id = ? AND id = ?`,

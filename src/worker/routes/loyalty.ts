@@ -7,7 +7,7 @@ import { newId } from '../lib/crypto'
 import { ApiError, notFound } from '../lib/errors'
 import { readBody } from '../lib/util'
 import { getCustomer } from '../services/customers'
-import { balanceOf, cardUrl, loadProgram, referralUrl, settleStatements } from '../services/loyalty'
+import { balanceOf, cardUrl, expiryOf, loadProgram, referralUrl, settleStatements } from '../services/loyalty'
 
 export const loyalty = new Hono<AppContext>()
 loyalty.use(requireModule('loyalty'))
@@ -46,10 +46,11 @@ loyalty.put('/program', allow('settings.write'), async (c) => {
     // Visits until now still count with the old number of points.
     ...settleStatements(c.env, t, null),
     c.env.DB.prepare(
-      `INSERT INTO loyalty_programs (tenant_id, active, points_per_visit, referral_points, started_at, updated_at) VALUES (?1, ?2, ?3, ?4, CASE WHEN ?2 = 1 THEN ?5 END, ?5)
-       ON CONFLICT (tenant_id) DO UPDATE SET points_per_visit = ?3, referral_points = ?4, updated_at = ?5, active = ?2,
+      `INSERT INTO loyalty_programs (tenant_id, active, points_per_visit, referral_points, started_at, updated_at, expire_months, expire_since) VALUES (?1, ?2, ?3, ?4, CASE WHEN ?2 = 1 THEN ?5 END, ?5, ?6, ?5)
+       ON CONFLICT (tenant_id) DO UPDATE SET points_per_visit = ?3, referral_points = ?4, updated_at = ?5, active = ?2, expire_months = ?6,
+         expire_since = CASE WHEN loyalty_programs.expire_months IS NOT ?6 THEN ?5 ELSE loyalty_programs.expire_since END,
          started_at = CASE WHEN loyalty_programs.active = 0 AND ?2 = 1 THEN ?5 ELSE loyalty_programs.started_at END`,
-    ).bind(t, b.active ? 1 : 0, b.pointsPerVisit, b.referralPoints, at),
+    ).bind(t, b.active ? 1 : 0, b.pointsPerVisit, b.referralPoints, at, b.expireMonths || null),
     auditStatement(c.env.DB, { tenantId: t, actorId: c.get('user').id, action: 'loyalty.updated', metadata: { active: b.active } }),
   ])
   return c.json({ ok: true })
@@ -76,19 +77,32 @@ loyalty.get('/customers/:id', allow('customers.read'), async (c) => {
   const program = await loadProgram(c.env, t.id)
   const balance = await balanceOf(c.env, t.id, id)
   const [entries, rewards, invited] = await c.env.DB.batch([
-    c.env.DB.prepare('SELECT id, kind, points, note, created_at AS createdAt FROM loyalty_entries WHERE tenant_id = ? AND customer_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 30').bind(t.id, id),
+    c.env.DB.prepare('SELECT id, COALESCE(variant, kind) AS kind, points, note, created_at AS createdAt FROM loyalty_entries WHERE tenant_id = ? AND customer_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 30').bind(t.id, id),
     c.env.DB.prepare(REWARDS).bind(t.id),
     c.env.DB.prepare('SELECT COUNT(*) AS n FROM referrals WHERE tenant_id = ? AND referrer_id = ?').bind(t.id, id),
   ])
   return c.json({
     active: program.active,
     balance,
+    expiresAt: await expiryOf(c.env, t.id, id),
     entries: entries!.results,
     rewards: rewardView(rewards!.results).filter((r) => r.active),
     invited: (invited!.results[0] as { n: number }).n,
     cardUrl: program.active ? await cardUrl(c.env, t, id) : null,
     referralUrl: program.active && program.referralPoints > 0 && c.get('modules').referral ? await referralUrl(c.env, t.id, id) : null,
   })
+})
+
+/** For a link that reached the wrong person. Every link given out before stops working. */
+loyalty.post('/customers/:id/card/replace', allow('loyalty.adjust'), async (c) => {
+  const t = c.get('tenant')
+  const { id } = await getCustomer(c.env, t.id, c.req.param('id'))
+  await c.env.DB.batch([
+    c.env.DB.prepare('UPDATE customers SET card_version = card_version + 1 WHERE tenant_id = ? AND id = ?').bind(t.id, id),
+    c.env.DB.prepare('UPDATE customer_aliases SET card_version = card_version + 1 WHERE tenant_id = ? AND customer_id = ?').bind(t.id, id),
+    auditStatement(c.env.DB, { tenantId: t.id, actorId: c.get('user').id, action: 'loyalty.card_replaced', targetType: 'customer', targetId: id }),
+  ])
+  return c.json({ cardUrl: await cardUrl(c.env, t, id) })
 })
 
 /** The balance is checked in the statement that spends it, so two desks cannot give away the same points. */

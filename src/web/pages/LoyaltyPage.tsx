@@ -82,7 +82,7 @@ function ProgramForm({ data, editable, onSaved }: { data: LoyaltyData; editable:
   const { busy, error, run } = useAction()
   const save = (active: boolean, form: HTMLFormElement) => {
     const f = new FormData(form)
-    void run(() => api.put('/loyalty/program', { active, pointsPerVisit: Number(f.get('visit')), referralPoints: Number(f.get('referral') ?? p.referralPoints) })).then((ok) => ok && onSaved())
+    void run(() => api.put('/loyalty/program', { active, pointsPerVisit: Number(f.get('visit')), referralPoints: Number(f.get('referral') ?? p.referralPoints), expireMonths: Number(f.get('expire')) })).then((ok) => ok && onSaved())
   }
   return (
     <Card title={t('loyalty.program')} action={<Badge tone={p.active ? 'good' : 'neutral'}>{t(p.active ? 'care.on' : 'care.off')}</Badge>}>
@@ -97,6 +97,7 @@ function ProgramForm({ data, editable, onSaved }: { data: LoyaltyData; editable:
         <fieldset className="stack" disabled={!editable}>
           <TextField label={t('loyalty.perVisit')} name="visit" type="number" min={1} max={1000} defaultValue={p.pointsPerVisit} required />
           {has('referral') && <TextField label={t('loyalty.perReferral')} name="referral" type="number" min={0} max={10000} defaultValue={p.referralPoints} hint={t('loyalty.perReferralHint')} required />}
+          <TextField label={t('loyalty.expireMonths')} name="expire" type="number" min={0} max={60} defaultValue={p.expireMonths ?? 0} hint={t('loyalty.expireHint')} required />
         </fieldset>
         <p className="hint">{t('loyalty.startsNow')}</p>
         <ErrorNotice error={error} />

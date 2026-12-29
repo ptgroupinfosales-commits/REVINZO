@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { expect, test } from '@playwright/test'
 import { api, dueCustomer, newBusiness, noSidewaysScroll, ORIGIN, unique } from './helpers'
 
@@ -49,6 +50,16 @@ test('loyalty: start the program, invite a friend, give a reward', async ({ page
   await expect(page.getByText('Reward given: Free styling')).toBeVisible()
   await friend.reload()
   await expect(friend.locator('.points-card strong')).toHaveText('0')
+
+  // The link reached the wrong person.
+  await page.getByRole('button', { name: 'Replace card link' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Replace card link' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('textbox', { name: 'Loyalty card link' })).not.toHaveValue(card)
+  await friend.reload()
+  await expect(friend.locator('.points-card')).toHaveCount(0)
+  await friend.goto(await page.getByRole('textbox', { name: 'Loyalty card link' }).inputValue())
+  await expect(friend.locator('.points-card strong')).toHaveText('0')
   await context.close()
   expect(card.startsWith(`${ORIGIN}/p/`)).toBe(true)
 })
@@ -74,6 +85,22 @@ test('campaign with a comparison group and an example segment', async ({ page })
   await expect(page.getByText('0 of 2 visited')).toHaveCount(2)
   const { messages } = await api<{ messages: unknown[] }>(page, 'GET', '/campaigns/outbox')
   expect(messages).toHaveLength(2)
+})
+
+test('answers feedback from the app', async ({ page }) => {
+  const { haircut } = await newBusiness(page)
+  await dueCustomer(page, haircut, 'Rita')
+  // The feedback itself comes from a personal link in a message; here only the answer matters.
+  execFileSync('npx', ['wrangler', 'd1', 'execute', 'DB', '--local', '--persist-to', '.wrangler/e2e-state', '--command', `INSERT INTO feedback (id, tenant_id, customer_id, appointment_id, rating, comment, created_at) SELECT lower(hex(randomblob(16))), a.tenant_id, a.customer_id, a.id, 2, 'Too long a wait', a.created_at FROM appointments a JOIN customers c ON c.tenant_id = a.tenant_id AND c.id = a.customer_id WHERE c.first_name = 'Rita' ON CONFLICT DO NOTHING`], { stdio: 'ignore' })
+  await page.goto('/growth/feedback')
+  await page.getByRole('button', { name: 'Answer', exact: true }).click()
+  await expect(page.getByLabel('Your answer')).toHaveValue(/^Hello Rita,/)
+  await page.getByLabel('Your answer').fill('Hello Rita, next time you go first.')
+  await page.getByRole('button', { name: 'Send answer' }).click()
+  await expect(page.getByText('Answer: Hello Rita, next time you go first.')).toBeVisible()
+  await expect(page.getByText('Handled', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Answer', exact: true })).toHaveCount(0)
+  await noSidewaysScroll(page)
 })
 
 test('a second business is one click away and starts empty', async ({ page }) => {

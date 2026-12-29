@@ -6,19 +6,35 @@ export interface Program {
   pointsPerVisit: number
   referralPoints: number
   startedAt: string | null
+  /** Points go after this many months without a visit or a change. Null keeps them for good. */
+  expireMonths: number | null
 }
 /** What a business sees before it starts: nothing is given out until an owner switches it on. */
-export const NEW_PROGRAM: Program = { active: false, pointsPerVisit: 10, referralPoints: 0, startedAt: null }
+export const NEW_PROGRAM: Program = { active: false, pointsPerVisit: 10, referralPoints: 0, startedAt: null, expireMonths: null }
 
 export async function loadProgram(env: Env, tenantId: string): Promise<Program> {
-  const row = await env.DB.prepare('SELECT active, points_per_visit, referral_points, started_at FROM loyalty_programs WHERE tenant_id = ?')
+  const row = await env.DB.prepare('SELECT active, points_per_visit, referral_points, started_at, expire_months FROM loyalty_programs WHERE tenant_id = ?')
     .bind(tenantId)
-    .first<{ active: number; points_per_visit: number; referral_points: number; started_at: string | null }>()
-  return row ? { active: row.active === 1, pointsPerVisit: row.points_per_visit, referralPoints: row.referral_points, startedAt: row.started_at } : NEW_PROGRAM
+    .first<{ active: number; points_per_visit: number; referral_points: number; started_at: string | null; expire_months: number | null }>()
+  return row ? { active: row.active === 1, pointsPerVisit: row.points_per_visit, referralPoints: row.referral_points, startedAt: row.started_at, expireMonths: row.expire_months } : NEW_PROGRAM
 }
 
 /** At most this many people per customer and 30 days count, so inventing friends does not pay. */
 export const REFERRALS_PER_MONTH = 10
+
+/**
+ * When the points of a customer go, for a query over `p` (program), `e` (entries) and `a` (their visits), grouped by customer.
+ * The day of the visit counts, not the moment someone looked at the points. A corrected visit is no reason to stay longer.
+ */
+const EXPIRES = `strftime('%Y-%m-%dT%H:%M:%fZ', MAX(
+  COALESCE(MAX(CASE WHEN e.variant IS NULL AND e.kind NOT IN ('visit_undone','referral_undone') THEN COALESCE(a.start_at, e.created_at) END), ''),
+  COALESCE(p.expire_since, ''), COALESCE(p.started_at, '')), '+' || p.expire_months || ' months')`
+const EXPIRES_FROM = `loyalty_programs p JOIN loyalty_entries e ON e.tenant_id = p.tenant_id LEFT JOIN appointments a ON a.tenant_id = e.tenant_id AND a.id = e.appointment_id
+  WHERE p.tenant_id = ?1 AND p.active = 1 AND p.expire_months IS NOT NULL`
+
+/** The day the points go if nothing happens before. Null when they stay, or when there are none. */
+export const expiryOf = (env: Env, tenantId: string, customerId: string): Promise<string | null> =>
+  env.DB.prepare(`SELECT ${EXPIRES} AS at FROM ${EXPIRES_FROM} AND e.customer_id = ?2 GROUP BY e.customer_id HAVING SUM(e.points) > 0`).bind(tenantId, customerId).first<string>('at')
 
 /**
  * Brings the ledger in line with the visits: adds points for new completed visits and referrals, and takes them back
@@ -64,6 +80,12 @@ export function settleStatements(env: Env, tenantId: string, ids: string[] | nul
        WHERE e.tenant_id = ?1 AND ${only('e.customer_id')} AND NOT ${earned}
        GROUP BY e.customer_id, e.referral_id HAVING SUM(e.points) <> 0`,
     ),
+    run(
+      `INSERT INTO loyalty_entries (id, tenant_id, customer_id, kind, variant, points, created_at)
+       SELECT lower(hex(randomblob(16))), ?1, x.customer_id, 'adjusted', 'expired', -x.points, ?2
+       FROM (SELECT e.customer_id, SUM(e.points) AS points, ${EXPIRES} AS at FROM ${EXPIRES_FROM} AND ${only('e.customer_id')} GROUP BY e.customer_id HAVING SUM(e.points) > 0) x
+       WHERE x.at <= ?2`,
+    ),
   ]
 }
 
@@ -85,8 +107,20 @@ export async function allBalances(env: Env, tenantId: string): Promise<Map<strin
 }
 
 /** The personal page with points and rewards. Whoever has the link sees the first name and the points, nothing else. */
-export const cardUrl = async (env: Env, tenant: Tenant, customerId: string): Promise<string> =>
-  `${env.PUBLIC_ORIGIN}/p/${await signToken(env.APP_SECRET, 'loyalty_card', [tenant.id, customerId])}`
+export async function cardUrl(env: Env, tenant: Tenant, customerId: string, knownVersion?: number): Promise<string> {
+  const version = knownVersion ?? (await env.DB.prepare('SELECT card_version FROM customers WHERE tenant_id = ? AND id = ?').bind(tenant.id, customerId).first<number>('card_version')) ?? 0
+  // Links from before versions existed have none and count as 0.
+  return `${env.PUBLIC_ORIGIN}/p/${await signToken(env.APP_SECRET, 'loyalty_card', [tenant.id, customerId, ...(version ? [String(version)] : [])])}`
+}
+
+/** Whose card a link opens, also after two profiles were merged. Null once the link was replaced. */
+export const cardHolder = ({ DB }: Env, [tenantId, customerId, version = '0']: string[]): Promise<string | null> =>
+  DB.prepare(
+    `SELECT id FROM customers WHERE tenant_id = ?1 AND id = ?2 AND card_version = ?3
+     UNION ALL SELECT customer_id FROM customer_aliases WHERE tenant_id = ?1 AND old_id = ?2 AND card_version = ?3`,
+  )
+    .bind(tenantId, customerId, Number(version))
+    .first<string>('id')
 
 /** The link a customer passes on. Null while there is no page behind the QR code to land on. */
 export async function referralUrl(env: Env, tenantId: string, customerId: string): Promise<string | null> {

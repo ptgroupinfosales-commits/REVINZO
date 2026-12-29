@@ -338,6 +338,7 @@ interface CardData {
   language: Language
   firstName: string
   balance: number
+  expiresAt: string | null
   pointsPerVisit: number
   rewards: { name: string; points: number }[]
   bookingUrl: string
@@ -348,7 +349,7 @@ interface CardData {
 /** The personal loyalty card. Only shows; rewards are given at the desk. */
 export function CardPage() {
   const { token = '' } = useParams()
-  const { t, number } = useI18n()
+  const { t, number, date } = useI18n()
   const page = useApi<CardData>(`/public/card/${encodeURIComponent(token)}`)
   useSuggestedLanguage(page.data?.language)
   return (
@@ -362,6 +363,7 @@ export function CardPage() {
                 <strong>{number(p.balance)}</strong> {t('loyalty.points')}
               </p>
               <small>{t('cardPage.perVisit', { n: p.pointsPerVisit })}</small>
+              {p.expiresAt && <small>{t('loyalty.expires', { date: date(p.expiresAt) })}</small>}
             </section>
             {p.rewards.length > 0 && (
               <section className="card">

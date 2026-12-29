@@ -13,7 +13,7 @@ import { limitByIp, rateLimit } from '../lib/rate-limit'
 import { readBody } from '../lib/util'
 import { addressHash, addressMark, consentStatements, suppressStatement } from '../services/consent'
 import { askConsent, confirmRequest, findRequest } from '../services/consent-requests'
-import { balanceOf, loadProgram, referralUrl, referrerOf } from '../services/loyalty'
+import { balanceOf, cardHolder, expiryOf, loadProgram, referralUrl, referrerOf } from '../services/loyalty'
 import { getCustomer, parseContact } from '../services/customers'
 
 /** No sign-in. Responses never reveal whether a person is a customer. */
@@ -228,13 +228,13 @@ publicRoutes.get('/card/:token', async (c) => {
   const parts = await readToken(c.env.APP_SECRET, 'loyalty_card', c.req.param('token'))
   const tenant = parts && (await loadTenant(c.env, parts[0]!))
   if (!parts || !tenant || tenant.status !== 'active') throw notFound()
-  const [modules, program, merged] = await Promise.all([
+  const [modules, program, holder] = await Promise.all([
     loadModules(c.env, tenant.id),
     loadProgram(c.env, tenant.id),
-    c.env.DB.prepare('SELECT customer_id FROM customer_aliases WHERE tenant_id = ? AND old_id = ?').bind(tenant.id, parts[1]!).first<string>('customer_id'),
+    cardHolder(c.env, parts),
   ])
-  if (!modules.loyalty || !program.active) throw notFound()
-  const customer = await getCustomer(c.env, tenant.id, merged ?? parts[1]!)
+  if (!modules.loyalty || !program.active || !holder) throw notFound()
+  const customer = await getCustomer(c.env, tenant.id, holder)
   const balance = await balanceOf(c.env, tenant.id, customer.id)
   const { results: rewards } = await c.env.DB.prepare('SELECT name, points FROM loyalty_rewards WHERE tenant_id = ? AND active = 1 ORDER BY points, name').bind(tenant.id).all<{ name: string; points: number }>()
   return c.json({
@@ -242,6 +242,7 @@ publicRoutes.get('/card/:token', async (c) => {
     language: customer.language ?? tenant.defaultLanguage,
     firstName: customer.first_name,
     balance,
+    expiresAt: await expiryOf(c.env, tenant.id, customer.id),
     pointsPerVisit: program.pointsPerVisit,
     rewards,
     bookingUrl: tenant.settings.contact.bookingUrl,

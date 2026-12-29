@@ -28,10 +28,13 @@
 - When a business requires two-step sign-in, someone who came through an invitation must confirm their email address first. On TEST that email
   is simulated and cannot be opened there, so require it on TEST only when everyone already uses it.
 - Security events are shown in the app. No message is sent about them.
-- Points are counted when someone looks at them, so there is no job for it. Points do not expire.
+- Points are counted when someone looks at them, so there is no job for it. Points expire only when the owner sets a time; the customer sees
+  the day on the card page, but gets no message about it.
 - Visits before the loyalty program started, or while it was off, earn nothing.
 - Points already spent stay spent when the visit behind them is corrected; the balance can then be below zero.
-- Whoever has the link of a loyalty card sees the first name and the points. The link cannot be replaced.
+- Whoever has the link of a loyalty card sees the first name and the points. A manager can replace the link.
+- An answer to feedback counts as a service message, not as advertising: it needs no consent to offers, but respects an opt-out and a block.
+  Whether that fits your country is for the owner to check. Replies of the customer do not reach the app.
 - Two people can still invite each other with invented new customers. Points only come after a recorded visit, and at most 10 invitations
   per customer count in 30 days.
 - A comparison group needs at least 30 customers in each group before the app draws a conclusion.

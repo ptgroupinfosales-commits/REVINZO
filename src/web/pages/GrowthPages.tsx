@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { CARE_KINDS, isPerCustomer } from '../../shared/constants'
+import { CARE_KINDS, isPerCustomer, type Channel, type Language } from '../../shared/constants'
 import { noRules } from '../../shared/domain/segment-defaults'
 import type { SegmentRules } from '../../shared/domain/segments'
 import type { MessageKey } from '../../shared/i18n'
@@ -10,7 +10,7 @@ import { ChannelSelect, ContentEditor, Explanation, FreshnessNotice, RulesEditor
 import { Badge, Button, ButtonLink, Card, Confirm, Empty, ErrorNotice, Load, Notice, PageHead, SelectField, TextArea, TextField } from '../components/ui'
 import { api } from '../lib/api'
 import { useAction, useApi } from '../lib/hooks'
-import { useI18n } from '../lib/i18n'
+import { LANGUAGE_NAMES, useI18n } from '../lib/i18n'
 import { useBusiness } from '../lib/session'
 import type { CareRule, Catalog, FeedbackList, Recommendations, Segment } from '../lib/types'
 
@@ -373,7 +373,7 @@ export function FeedbackListPage() {
 }
 
 function FeedbackRow({ f, team, onSaved }: { f: FeedbackList['feedback'][number]; team: FeedbackList['team']; onSaved: () => void }) {
-  const { t, date } = useI18n()
+  const { t, tx, date } = useI18n()
   const { business } = useBusiness()
   const { busy, error, run } = useAction()
   const [editing, setEditing] = useState(false)
@@ -383,6 +383,8 @@ function FeedbackRow({ f, team, onSaved }: { f: FeedbackList['feedback'][number]
       setEditing(false)
       onSaved()
     })
+  const [answering, setAnswering] = useState(false)
+  const answered = f.answer !== null && !['failed', 'skipped', 'cancelled'].includes(f.answer.status)
   const responsible = team.find((m) => m.id === f.assignedTo)
   return (
     <li className="top">
@@ -393,6 +395,14 @@ function FeedbackRow({ f, team, onSaved }: { f: FeedbackList['feedback'][number]
           {date(f.createdAt, business.timezone)}
           {responsible && ` · ${t('feedback.assignedTo', { name: responsible.name })}`}
         </small>
+        {f.answer && (
+          <small className="pre">
+            {t('feedback.answerShown', { answer: f.answer.body })}
+            <br />
+            {t(`channel.${f.answer.channel}`)} · {tx(`message.${f.answer.status}`, f.answer.status)}
+            {f.answer.reason && ` · ${tx(`reason.${f.answer.reason}`, t('reason.other'))}`}
+          </small>
+        )}
         {f.note && !editing && <small className="pre">{t('feedback.noteShown', { note: f.note })}</small>}
       </span>
       <span className="list-side">
@@ -427,8 +437,22 @@ function FeedbackRow({ f, team, onSaved }: { f: FeedbackList['feedback'][number]
             </Button>
           </div>
         </form>
+      ) : answering ? (
+        <AnswerForm
+          id={f.id}
+          onClose={() => setAnswering(false)}
+          onSent={() => {
+            setAnswering(false)
+            onSaved()
+          }}
+        />
       ) : (
         <div className="actions row-form">
+          {!answered && (
+            <Button variant="secondary" onClick={() => setAnswering(true)}>
+              {t('feedback.answer')}
+            </Button>
+          )}
           <Button variant="secondary" busy={busy} onClick={() => save({ handled: f.handledAt === null })}>
             {t(f.handledAt ? 'feedback.reopen' : 'feedback.markHandled')}
           </Button>
@@ -439,5 +463,67 @@ function FeedbackRow({ f, team, onSaved }: { f: FeedbackList['feedback'][number]
         </div>
       )}
     </li>
+  )
+}
+
+function AnswerForm({ id, onClose, onSent }: { id: string; onClose: () => void; onSent: () => void }) {
+  const { t, tx } = useI18n()
+  const { busy, error, run } = useAction()
+  const data = useApi<{ language: Language; draft: string; channels: { channel: Channel; block: string | null }[] }>(`/care/feedback/${id}/answer`)
+  return (
+    <div className="row-form">
+      <Load {...data}>
+        {(d) => {
+          const usable = d.channels.filter((c) => c.block === null)
+          if (usable.length === 0) {
+            return (
+              <div className="stack">
+                <Notice tone="warn">{t('error.cannot_contact')}</Notice>
+                <ul className="facts-list">
+                  {d.channels.map((c) => (
+                    <li key={c.channel}>
+                      {t(`channel.${c.channel}`)}: {tx(`reason.${c.block}`, t('reason.other'))}
+                    </li>
+                  ))}
+                </ul>
+                <div className="actions">
+                  <Button variant="secondary" onClick={onClose}>
+                    {t('common.back')}
+                  </Button>
+                </div>
+              </div>
+            )
+          }
+          return (
+            <form
+              className="stack"
+              onSubmit={(e) => {
+                e.preventDefault()
+                const x = new FormData(e.currentTarget)
+                void run(() => api.post(`/care/feedback/${id}/answer`, { channel: x.get('channel'), text: x.get('text') })).then((ok) => ok && onSent())
+              }}
+            >
+              <SelectField label={t('field.channel')} name="channel">
+                {usable.map((c) => (
+                  <option key={c.channel} value={c.channel}>
+                    {t(`channel.${c.channel}`)}
+                  </option>
+                ))}
+              </SelectField>
+              <TextArea label={t('feedback.answerText')} name="text" defaultValue={d.draft} rows={8} maxLength={2000} hint={t('feedback.answerHint', { language: LANGUAGE_NAMES[d.language] })} required />
+              <ErrorNotice error={error} />
+              <div className="actions">
+                <Button type="submit" busy={busy}>
+                  {t('feedback.sendAnswer')}
+                </Button>
+                <Button variant="secondary" onClick={onClose}>
+                  {t('common.back')}
+                </Button>
+              </div>
+            </form>
+          )
+        }}
+      </Load>
+    </div>
   )
 }

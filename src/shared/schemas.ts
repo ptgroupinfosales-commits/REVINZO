@@ -150,11 +150,15 @@ export const feedbackFollowUpSchema = z.object({
   handled: z.boolean(),
 })
 
+export const feedbackAnswerSchema = z.object({ channel: z.enum(CHANNELS), text: z.string().trim().min(1).max(2000) })
+
 const requestId = z.uuid()
 export const loyaltyProgramSchema = z.object({
   active: z.boolean(),
   pointsPerVisit: z.number().int().min(1).max(1000),
   referralPoints: z.number().int().min(0).max(10_000),
+  /** 0 = points stay for good. */
+  expireMonths: z.number().int().min(0).max(60).default(0),
 })
 export const rewardSchema = z.object({ name, points: z.number().int().min(1).max(100_000), active: z.boolean().default(true) })
 export const redeemSchema = z.object({ rewardId: id, requestId })

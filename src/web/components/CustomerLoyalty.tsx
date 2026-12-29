@@ -15,6 +15,7 @@ export function CustomerLoyalty({ customerId }: { customerId: string }) {
   // One id per opened dialog: pressing twice, or again after a lost answer, still counts once.
   const [redeeming, setRedeeming] = useState<{ reward: Reward; requestId: string } | null>(null)
   const [adjusting, setAdjusting] = useState<string | null>(null)
+  const [replacing, setReplacing] = useState(false)
   const [given, setGiven] = useState<string | null>(null)
   const d = data.data
   if (!d || (!d.active && d.entries.length === 0)) return null
@@ -25,6 +26,7 @@ export function CustomerLoyalty({ customerId }: { customerId: string }) {
         <p className="big">
           <strong>{number(d.balance)}</strong> {t('loyalty.points')}
         </p>
+        {d.expiresAt && <p className="hint">{t('loyalty.expires', { date: date(d.expiresAt, business.timezone) })}</p>}
         {given && <Notice tone="good">{t('loyalty.given', { reward: given })}</Notice>}
         {!d.active && <p className="hint">{t('loyalty.paused')}</p>}
         {d.active && d.rewards.length > 0 && (
@@ -74,6 +76,9 @@ export function CustomerLoyalty({ customerId }: { customerId: string }) {
             <Button variant="quiet" onClick={() => setAdjusting(crypto.randomUUID())}>
               {t('loyalty.adjust')}
             </Button>
+            <Button variant="quiet" onClick={() => setReplacing(true)}>
+              {t('loyalty.replaceCard')}
+            </Button>
           </div>
         )}
       </div>
@@ -91,6 +96,23 @@ export function CustomerLoyalty({ customerId }: { customerId: string }) {
               if (!ok) return
               setGiven(redeeming.reward.name)
               setRedeeming(null)
+            })
+          }
+        />
+      )}
+      {replacing && (
+        <Confirm
+          title={t('loyalty.replaceCard')}
+          body={t('loyalty.replaceCardBody')}
+          confirm={t('loyalty.replaceCard')}
+          busy={busy}
+          error={error}
+          onClose={() => setReplacing(false)}
+          onConfirm={() =>
+            void run(() => api.post(`/loyalty/customers/${customerId}/card/replace`)).then((ok) => {
+              if (!ok) return
+              setReplacing(false)
+              data.reload()
             })
           }
         />

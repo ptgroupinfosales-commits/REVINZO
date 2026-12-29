@@ -12,6 +12,7 @@
 | 2026-12-29 | TEST demo on the Cloudflare Free plan, checked on the hosted address | Done |
 | 2026-12-29 | Mixed languages solved, all texts reviewed, new overview, phone navigation, recovery after a new version | Done, live on TEST |
 | 2026-12-29 | Loyalty, referrals, review link, come-back and birthday messages, comparison groups, reports, several businesses, first steps | Done, live on TEST |
+| 2026-12-29 | Two-step sign-in required per business, security events, replaceable card links, expiry of points, answers to feedback | Done, live on TEST |
 | – | Review of the pull request by the owner | Waiting |
 
 **V1.1: built and tested, running as TEST with invented data.** Test results are in TEST_PLAN, open points in KNOWN_ISSUES. To continue, start with

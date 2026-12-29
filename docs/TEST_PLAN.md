@@ -59,6 +59,8 @@ Files are in `test/integration` unless they start with `e2e` or `test/unit`.
 | Access to TEST, cookies, no simulated mailbox in production | `hosted` |
 | Two-step rule of a business, security events | `security`; `e2e/account` |
 | Points ledger, spending at the same moment, referral limits, card page, separation of businesses | `loyalty`; `e2e/loyalty` |
+| Replaced card links, also after merging; expiry of points | `loyalty`; `e2e/loyalty` |
+| Answer to feedback: once, respects opt-outs, sent as typed | `growth-tools`; `e2e/loyalty` |
 | Come-back and birthday messages, comparison group, reports, feedback follow-up, several businesses | `growth-tools`; `test/unit/experiment`; `e2e/loyalty` |
 | Brevo adapter with invented answers, email texts, IPv6 limits | `test/unit/email` |
 | Business in every query, permission on every route, check before deploying | `test/unit/guards` |
@@ -70,8 +72,8 @@ Files are in `test/integration` unless they start with `e2e` or `test/unit`.
 | Check | Result |
 | --- | --- |
 | Types and lint | No errors, no warnings |
-| Unit and integration | 247 of 247 passed |
-| End to end | 36 of 36 passed |
+| Unit and integration | 257 of 257 passed |
+| End to end | 38 of 38 passed |
 | Build, dry-run for TEST | Passed |
 | `npm audit` | 0 known vulnerabilities |
 

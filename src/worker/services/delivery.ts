@@ -1,4 +1,4 @@
-import type { CareKind, Channel, Language, Purpose } from '../../shared/constants'
+import type { Channel, Language, MessageKind, Purpose } from '../../shared/constants'
 import { DAY_MS, HOUR_MS, LOCALES } from '../../shared/constants'
 import type { ModuleKey } from '../../shared/modules'
 import { isActionable, quietUntil, RETRY_LIMIT, retryDelayMs } from '../../shared/domain/schedule'
@@ -24,12 +24,14 @@ interface MessageRow {
   campaign_id: string | null
   care_rule_id: string | null
   appointment_id: string | null
-  kind: 'campaign' | CareKind
+  kind: MessageKind
   channel: Channel
   purpose: Purpose
   idempotency_key: string
   attempts: number
   expires_at: string | null
+  subject: string | null
+  body: string | null
 }
 
 export interface RunSummary {
@@ -57,7 +59,7 @@ export async function renderMessage(
   customer: { id: string; firstName: string; language: Language | null; phone?: string | null },
   channel: Channel,
   purpose: Purpose,
-  extra: { qrCode: string | null; serviceName?: string; startAt?: string; appointmentId?: string },
+  extra: { qrCode: string | null; serviceName?: string; startAt?: string; appointmentId?: string; cardVersion?: number },
 ): Promise<RenderedMessage> {
   const language = pickLanguage(content, customer.language, tenant.defaultLanguage)
   const text = content[language]!
@@ -74,7 +76,7 @@ export async function renderMessage(
           new Date(extra.startAt),
         )
       : '',
-    card_link: usesVariable(text.body, 'card_link') ? await cardUrl(env, tenant, customer.id) : '',
+    card_link: usesVariable(text.body, 'card_link') ? await cardUrl(env, tenant, customer.id, extra.cardVersion) : '',
     review_link: tenant.settings.contact.reviewUrl,
     feedback_link: extra.appointmentId
       ? `${env.PUBLIC_ORIGIN}/f/${await signToken(env.APP_SECRET, 'feedback', [tenant.id, extra.appointmentId])}`
@@ -104,7 +106,7 @@ type AppointmentSource = { id: string; status: string; start_at: string; custome
 async function loadBatch(env: Env, tenant: Tenant, batch: MessageRow[], now: Date) {
   const list = (key: 'customer_id' | 'campaign_id' | 'care_rule_id' | 'appointment_id') => JSON.stringify([...new Set(batch.map((m) => m[key]).filter((v) => v !== null))])
   const customerIds = [...new Set(batch.map((m) => m.customer_id))]
-  const [campaigns, rules, appointments, services, qr, frequency, birthdays] = (await env.DB.batch([
+  const [campaigns, rules, appointments, services, qr, frequency, people] = (await env.DB.batch([
     env.DB.prepare('SELECT id, status, rules, content, submitted_at FROM campaigns WHERE tenant_id = ? AND id IN (SELECT value FROM json_each(?))').bind(tenant.id, list('campaign_id')),
     env.DB.prepare('SELECT id, enabled, content FROM care_rules WHERE tenant_id = ? AND id IN (SELECT value FROM json_each(?))').bind(tenant.id, list('care_rule_id')),
     env.DB.prepare(
@@ -117,7 +119,7 @@ async function loadBatch(env: Env, tenant: Tenant, batch: MessageRow[], now: Dat
       `SELECT customer_id, COUNT(*) AS n FROM messages WHERE tenant_id = ? AND customer_id IN (SELECT value FROM json_each(?)) AND purpose = 'marketing'
          AND status IN ('sent','dispatching') AND dispatched_at > ? GROUP BY customer_id`,
     ).bind(tenant.id, list('customer_id'), new Date(now.getTime() - tenant.settings.messaging.marketingPeriodDays * DAY_MS).toISOString()),
-    env.DB.prepare('SELECT id FROM customers WHERE tenant_id = ? AND id IN (SELECT value FROM json_each(?)) AND birthday IN (SELECT value FROM json_each(?))').bind(tenant.id, list('customer_id'), JSON.stringify(birthdaysToday(now, tenant.timezone).days)),
+    env.DB.prepare('SELECT id, card_version AS cardVersion, COALESCE(birthday IN (SELECT value FROM json_each(?)), 0) AS birthdayToday FROM customers WHERE tenant_id = ? AND id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(birthdaysToday(now, tenant.timezone).days), tenant.id, list('customer_id')),
   ])) as [
     D1Result<CampaignSource>,
     D1Result<RuleSource>,
@@ -125,7 +127,7 @@ async function loadBatch(env: Env, tenant: Tenant, batch: MessageRow[], now: Dat
     D1Result<{ id: string; name: string }>,
     D1Result<{ code: string }>,
     D1Result<{ customer_id: string; n: number }>,
-    D1Result<{ id: string }>,
+    D1Result<{ id: string; cardVersion: number; birthdayToday: number }>,
   ]
   const byId = <T extends { id: string }>(rows: T[]) => new Map(rows.map((r) => [r.id, r]))
   const consent = new Map<Channel, ConsentState>()
@@ -139,7 +141,7 @@ async function loadBatch(env: Env, tenant: Tenant, batch: MessageRow[], now: Dat
     customers: byId(await loadSnapshots(env, tenant, now, customerIds)),
     consent,
     freshness: await loadFreshness(env, tenant, now),
-    birthdayToday: new Set(birthdays.results.map((r) => r.id)),
+    people: byId(people.results),
     /** Marketing messages in the current period; also raised for each one sent in this batch. */
     marketing: new Map(frequency.results.map((r) => [r.customer_id, r.n])),
   }
@@ -157,8 +159,9 @@ async function finalCheck(env: Env, tenant: Tenant, m: MessageRow, data: Batch, 
 
   if (m.campaign_id && c?.status !== 'sending') return { action: 'cancel', reason: 'campaign_cancelled' }
   if (m.care_rule_id && r?.enabled !== 1) return { action: 'cancel', reason: 'rule_disabled' }
+  const written = m.kind === 'feedback_answer' && m.body ? { subject: m.subject ?? '', body: m.body } : null
   const source = c?.content ?? r?.content
-  if (!source) return skip('no_content')
+  if (!source && !written) return skip('no_content')
 
   if (m.appointment_id) {
     const expected = m.kind === 'pre_service' ? 'booked' : 'completed'
@@ -187,11 +190,16 @@ async function finalCheck(env: Env, tenant: Tenant, m: MessageRow, data: Batch, 
   if (audienceIsLapsed && c && lastVisitAt && lastVisitAt > c.submitted_at) return skip('visited_since')
   if (returnStatus && status !== returnStatus) return skip('no_longer_due')
   // Late congratulations, or a date that was corrected meanwhile.
-  if (m.kind === 'birthday' && !data.birthdayToday.has(m.customer_id)) return skip('expired')
+  if (m.kind === 'birthday' && !data.people.get(m.customer_id)?.birthdayToday) return skip('expired')
 
   const until = quietUntil(now, tenant.timezone, tenant.settings.messaging)
   if (until) return { action: 'defer', reason: 'quiet_hours', until }
   if (m.purpose === 'marketing' && (data.marketing.get(m.customer_id) ?? 0) >= tenant.settings.messaging.marketingMax) return skip('frequency_limit')
+
+  // Written by hand for this person: goes out as it is, nothing is filled in.
+  if (written || !source) {
+    return { action: 'send', to: addressFor(m.channel, customer)!, message: { language: customer.language ?? tenant.defaultLanguage, ...written!, unsubscribeUrl: null }, unlessBooked: false }
+  }
 
   const serviceName = returnStatus ? data.services.get(customer.retention.interval?.serviceId ?? '')?.name : (a?.service_name ?? undefined)
   const message = await renderMessage(env, tenant, contentSchema.parse(JSON.parse(source)), customer, m.channel, m.purpose, {
@@ -199,6 +207,7 @@ async function finalCheck(env: Env, tenant: Tenant, m: MessageRow, data: Batch, 
     serviceName,
     startAt: a?.start_at,
     appointmentId: m.appointment_id ?? undefined,
+    cardVersion: data.people.get(m.customer_id)?.cardVersion,
   })
   return { action: 'send', to: addressFor(m.channel, customer)!, message, unlessBooked: rules?.excludeBooked === true || returnStatus !== null }
 }

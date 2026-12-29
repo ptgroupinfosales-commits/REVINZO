@@ -25,6 +25,8 @@ export const CARE_KINDS = ['pre_service', 'post_service', 'thank_you', 'rebook_r
 export type CareKind = (typeof CARE_KINDS)[number]
 /** Chosen by looking at the customer. The others belong to one visit. */
 export const isPerCustomer = (kind: CareKind): boolean => kind === 'rebook_reminder' || kind === 'win_back' || kind === 'birthday'
+/** What a message can be about. An answer to feedback is written by hand for one person. */
+export type MessageKind = 'campaign' | CareKind | 'feedback_answer'
 export type TemplateKind = 'campaign' | CareKind
 
 /**

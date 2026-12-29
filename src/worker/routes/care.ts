@@ -1,15 +1,17 @@
 import { Hono } from 'hono'
-import { careRuleSchema, feedbackFollowUpSchema } from '../../shared/schemas'
-import { contentSchema } from '../../shared/domain/templates'
-import { CARE_PURPOSE, DAY_MS } from '../../shared/constants'
-import type { AppContext, Env } from '../env'
+import { careRuleSchema, feedbackAnswerSchema, feedbackFollowUpSchema } from '../../shared/schemas'
+import { contentSchema, render } from '../../shared/domain/templates'
+import { CARE_PURPOSE, CHANNELS, DAY_MS, type Channel } from '../../shared/constants'
+import { FEEDBACK_ANSWER } from '../../shared/presets'
+import type { AppContext, Env, Tenant } from '../env'
 import { auditStatement } from '../lib/audit'
 import { allow, requireModule } from '../lib/auth'
 import { newId } from '../lib/crypto'
 import { ApiError, notFound } from '../lib/errors'
 import { readBody } from '../lib/util'
 import { birthdaysToday, CARE_COLUMNS, matchingReturn, storedKind, type CareRuleRow } from '../services/care'
-import { assertInTenant } from '../services/customers'
+import { contactBlock, loadConsentState } from '../services/consent'
+import { assertInTenant, getCustomer, type CustomerRow } from '../services/customers'
 import { assertLinksWork } from '../services/links'
 import { loadSnapshots } from '../services/snapshots'
 
@@ -128,14 +130,17 @@ care.get('/feedback', requireModule('feedback'), allow('feedback.manage'), async
   const t = c.get('tenant').id
   const [list, ratings, team] = await c.env.DB.batch([
     c.env.DB.prepare(
-      `SELECT f.id, f.rating, f.comment, f.note, f.handled_at AS handledAt, f.created_at AS createdAt, f.customer_id AS customerId, trim(c.first_name || ' ' || c.last_name) AS customerName, m.user_id AS assignedTo
+      `SELECT f.id, f.rating, f.comment, f.note, f.handled_at AS handledAt, f.created_at AS createdAt, f.customer_id AS customerId, trim(c.first_name || ' ' || c.last_name) AS customerName, m.user_id AS assignedTo,
+         (SELECT json_object('status', x.status, 'reason', x.reason, 'body', x.body, 'channel', x.channel, 'createdAt', x.created_at) FROM messages x
+          WHERE x.tenant_id = f.tenant_id AND x.customer_id = f.customer_id AND x.kind = 'feedback_answer' AND x.appointment_id = f.appointment_id ORDER BY x.created_at DESC LIMIT 1) AS answer
        FROM feedback f JOIN customers c ON c.tenant_id = f.tenant_id AND c.id = f.customer_id LEFT JOIN memberships m ON m.tenant_id = f.tenant_id AND m.user_id = f.assigned_to AND m.role <> 'staff'
        WHERE f.tenant_id = ? ORDER BY f.handled_at IS NOT NULL, f.rating, f.created_at DESC LIMIT 100`,
     ).bind(t),
     c.env.DB.prepare('SELECT rating, COUNT(*) AS n FROM feedback WHERE tenant_id = ? AND created_at > ? GROUP BY rating').bind(t, new Date(Date.now() - 90 * DAY_MS).toISOString()),
     c.env.DB.prepare(`SELECT u.id, u.name FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.tenant_id = ? AND m.role <> 'staff' ORDER BY u.name`).bind(t),
   ])
-  return c.json({ feedback: list!.results, ratings: ratings!.results, team: team!.results, days: 90 })
+  const feedback = (list!.results as { answer: string | null }[]).map((f) => ({ ...f, answer: f.answer ? (JSON.parse(f.answer) as unknown) : null }))
+  return c.json({ feedback, ratings: ratings!.results, team: team!.results, days: 90 })
 })
 
 care.put('/feedback/:id', requireModule('feedback'), allow('feedback.manage'), async (c) => {
@@ -149,4 +154,55 @@ care.put('/feedback/:id', requireModule('feedback'), allow('feedback.manage'), a
     .run()
   if (r.meta.changes === 0) throw notFound()
   return c.json({ ok: true })
+})
+
+interface FeedbackRow {
+  id: string
+  customer_id: string
+  rating: number
+}
+const getFeedback = async (env: Env, tenantId: string, id: string): Promise<FeedbackRow> => {
+  const row = await env.DB.prepare('SELECT id, customer_id, rating FROM feedback WHERE tenant_id = ? AND id = ?').bind(tenantId, id).first<FeedbackRow>()
+  if (!row) throw notFound()
+  return row
+}
+/** Someone who told us something gets an answer to exactly that, so it counts as service and not as advertising. */
+const blockFor = async (env: Env, tenant: Tenant, customer: CustomerRow, channel: Channel) =>
+  contactBlock(env, tenant.id, customer, channel, 'transactional', await loadConsentState(env, tenant.id, channel, [customer.id]), tenant.settings.messaging.transactionalRequiresConsent)
+
+/** How this customer can be reached, and a text to start from in their language. */
+care.get('/feedback/:id/answer', requireModule('feedback'), allow('feedback.manage'), async (c) => {
+  const t = c.get('tenant')
+  const f = await getFeedback(c.env, t.id, c.req.param('id'))
+  const customer = await getCustomer(c.env, t.id, f.customer_id)
+  const language = customer.language ?? t.defaultLanguage
+  const channels = await Promise.all(CHANNELS.map(async (channel) => ({ channel, block: await blockFor(c.env, t, customer, channel) })))
+  const draft = render(FEEDBACK_ANSWER[language][f.rating <= 3 ? 'low' : 'high'], { first_name: customer.first_name, business_name: t.name })
+  return c.json({ language, channels, draft })
+})
+
+/** One answer per feedback. A new one is possible only when the earlier one did not go out. */
+care.post('/feedback/:id/answer', requireModule('feedback'), allow('feedback.manage'), async (c) => {
+  const b = await readBody(c, feedbackAnswerSchema)
+  const t = c.get('tenant')
+  const f = await getFeedback(c.env, t.id, c.req.param('id'))
+  const customer = await getCustomer(c.env, t.id, f.customer_id)
+  if (await blockFor(c.env, t, customer, b.channel)) throw new ApiError(409, 'cannot_contact')
+  const now = Date.now()
+  const at = new Date(now).toISOString()
+  const earlier = `FROM messages x WHERE x.tenant_id = f.tenant_id AND x.customer_id = f.customer_id AND x.kind = 'feedback_answer' AND x.appointment_id = f.appointment_id`
+  const r = await c.env.DB.prepare(
+    `INSERT INTO messages (id, tenant_id, customer_id, appointment_id, kind, channel, purpose, idempotency_key, subject, body, next_attempt_at, expires_at, created_at, updated_at)
+     SELECT ?1, f.tenant_id, f.customer_id, f.appointment_id, 'feedback_answer', ?2, 'transactional', 'feedback:' || f.id || ':' || (SELECT COUNT(*) ${earlier}), ?3, ?4, ?5, ?6, ?5, ?5
+     FROM feedback f WHERE f.tenant_id = ?7 AND f.id = ?8 AND NOT EXISTS (SELECT 1 ${earlier} AND x.status NOT IN ('failed','skipped','cancelled'))
+     ON CONFLICT DO NOTHING`,
+  )
+    .bind(newId(), b.channel, render(FEEDBACK_ANSWER[customer.language ?? t.defaultLanguage].subject, { business_name: t.name }), b.text, at, new Date(now + 7 * DAY_MS).toISOString(), t.id, f.id)
+    .run()
+  if (r.meta.changes === 0) throw new ApiError(409, 'feedback_answered')
+  await c.env.DB.batch([
+    c.env.DB.prepare('UPDATE feedback SET handled_at = COALESCE(handled_at, ?) WHERE tenant_id = ? AND id = ?').bind(at, t.id, f.id),
+    auditStatement(c.env.DB, { tenantId: t.id, actorId: c.get('user').id, action: 'feedback.answered', targetType: 'customer', targetId: f.customer_id, metadata: { channel: b.channel } }),
+  ])
+  return c.json({ ok: true }, 201)
 })

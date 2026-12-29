@@ -183,7 +183,7 @@ export async function exportCustomer(env: Env, tenantId: string, id: string): Pr
     q(`SELECT c.name, c.status FROM campaign_recipients r JOIN campaigns c ON c.id = r.campaign_id AND c.tenant_id = r.tenant_id
        WHERE r.tenant_id = ? AND r.customer_id = ?`),
     q('SELECT source, evidence, created_at, expires_at FROM consent_requests WHERE tenant_id = ? AND customer_id = ?'),
-    q('SELECT kind, points, note, created_at FROM loyalty_entries WHERE tenant_id = ? AND customer_id = ? ORDER BY created_at'),
+    q('SELECT COALESCE(variant, kind) AS kind, points, note, created_at FROM loyalty_entries WHERE tenant_id = ? AND customer_id = ? ORDER BY created_at'),
     // Other people stay out of it: only that and when.
     q(`SELECT CASE WHEN customer_id = ?2 THEN 'was_invited' ELSE 'invited_someone' END AS role, created_at FROM referrals WHERE tenant_id = ?1 AND ?2 IN (customer_id, referrer_id)`),
   ])

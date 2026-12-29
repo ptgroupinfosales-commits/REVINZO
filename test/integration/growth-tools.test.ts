@@ -180,6 +180,47 @@ describe('feedback follow-up', () => {
     await put(b.owner, me)
     expect((await b.owner.ok('GET', '/care/feedback')).feedback[0]).toMatchObject({ id, handledAt: null })
   })
+  it('is answered once, by hand, and only where the customer may be contacted', async () => {
+    const [b, other] = [await createBusiness(), await createBusiness()]
+    await updateSettings(b.id, (s) => void (s.messaging.quietHoursEnabled = false))
+    const id = await answer(b, 2)
+    const path = `/care/feedback/${id}/answer`
+    const staff = await addMember(b, 'staff')
+    expectCode(await staff.get(path), 403, 'forbidden')
+    expect((await other.owner.get(path)).status).toBe(404)
+    expect((await other.owner.post(path, { channel: 'email', text: 'Hi' })).status).toBe(404)
+    const { channels, draft } = await b.owner.ok('GET', path)
+    expect(channels).toEqual([{ channel: 'email', block: null }, { channel: 'sms', block: 'no_address' }, { channel: 'whatsapp', block: 'no_address' }])
+    expect(draft).toMatch(/sorry/)
+    expect(draft).not.toContain('{{')
+    expectCode(await b.owner.post(path, { channel: 'sms', text: 'Hi' }), 409, 'cannot_contact')
+
+    // Two clicks at once, and a text that looks like a placeholder but was typed by a person.
+    const text = 'Sorry! Code {{first_name}} stays as typed.'
+    const replies = await Promise.all([1, 2].map(() => b.owner.post(path, { channel: 'email', text })))
+    expect(replies.map((r) => r.status).toSorted()).toEqual([201, 409])
+    expect(await run(b)).toMatchObject({ sent: 1 })
+    expect(await messages(b)).toMatchObject([{ kind: 'feedback_answer', status: 'sent', body: text }])
+    expect((await b.owner.ok('GET', '/care/feedback')).feedback[0]).toMatchObject({ id, handledAt: expect.any(String), answer: { status: 'sent', body: text, channel: 'email' } })
+    expectCode(await b.owner.post(path, { channel: 'email', text }), 409, 'feedback_answered')
+  })
+  it('does not send an answer after an opt-out, and allows another try', async () => {
+    const b = await createBusiness()
+    await updateSettings(b.id, (s) => void (s.messaging.quietHoursEnabled = false))
+    const id = await answer(b, 1)
+    const path = `/care/feedback/${id}/answer`
+    await b.owner.ok('POST', path, { channel: 'email', text: 'One' })
+    const { customer_id: customer } = (await messages(b))[0]!
+    const consent = (action: string) => b.owner.ok('POST', `/customers/${customer}/consents`, { channel: 'email', purpose: 'transactional', action, evidence: 'Told us at the desk' })
+    await consent('withdrawn')
+    // The opt-out withdraws what was waiting, before the next run.
+    expect(await run(b)).toMatchObject({ claimed: 0, sent: 0 })
+    expectCode(await b.owner.post(path, { channel: 'email', text: 'Two' }), 409, 'cannot_contact')
+    expect((await b.owner.ok('GET', '/care/feedback')).feedback[0].answer).toMatchObject({ status: 'cancelled', reason: 'opted_out' })
+    await env.DB.prepare('DELETE FROM consents WHERE tenant_id = ?').bind(b.id).run()
+    await b.owner.ok('POST', path, { channel: 'email', text: 'Two' })
+    expect(await run(b)).toMatchObject({ sent: 1 })
+  })
   it.each([1, 5])('offers the public review link after a rating of %i', async (rating) => {
     const b = await createBusiness()
     await updateSettings(b.id, (s) => void (s.contact.reviewUrl = 'https://reviews.example.com/salon'))

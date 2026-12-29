@@ -153,3 +153,27 @@ export const UNSUBSCRIBE_LINE: Record<Language, string> = {
   vi: 'Hủy nhận tin: {{unsubscribe_link}}',
   sk: 'Odhlásiť sa: {{unsubscribe_link}}',
 }
+
+/** A text to start from. People change it before it goes out. */
+export const FEEDBACK_ANSWER: Record<Language, { subject: string; low: string; high: string }> = {
+  en: {
+    subject: 'Our answer to your feedback – {{business_name}}',
+    low: 'Hello {{first_name}},\n\nThank you for telling us. We are sorry that your visit was not as good as it should be. We would like to make it right.\n\n{{business_name}}',
+    high: 'Hello {{first_name}},\n\nThank you for your kind feedback. We look forward to seeing you again.\n\n{{business_name}}',
+  },
+  vi: {
+    subject: 'Trả lời góp ý của bạn – {{business_name}}',
+    low: 'Chào {{first_name}},\n\nCảm ơn bạn đã góp ý. Chúng tôi xin lỗi vì lần ghé vừa rồi chưa được như mong đợi và muốn khắc phục điều đó.\n\n{{business_name}}',
+    high: 'Chào {{first_name}},\n\nCảm ơn bạn đã dành lời khen. Hẹn sớm gặp lại bạn.\n\n{{business_name}}',
+  },
+  nl: {
+    subject: 'Ons antwoord op je feedback – {{business_name}}',
+    low: 'Hallo {{first_name}},\n\nBedankt dat je het ons laat weten. Het spijt ons dat je bezoek niet zo goed was als het hoort. We maken het graag goed.\n\n{{business_name}}',
+    high: 'Hallo {{first_name}},\n\nBedankt voor je fijne feedback. We zien je graag terug.\n\n{{business_name}}',
+  },
+  sk: {
+    subject: 'Odpoveď na vašu spätnú väzbu – {{business_name}}',
+    low: 'Dobrý deň, {{first_name}},\n\nďakujeme, že ste nám to napísali. Mrzí nás, že vaša návšteva nebola taká dobrá, ako mala byť. Radi by sme to napravili.\n\n{{business_name}}',
+    high: 'Dobrý deň, {{first_name}},\n\nďakujeme za milú spätnú väzbu. Tešíme sa na vašu ďalšiu návštevu.\n\n{{business_name}}',
+  },
+}

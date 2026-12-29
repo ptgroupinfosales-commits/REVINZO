@@ -1,4 +1,4 @@
-import type { AppointmentStatus, BusinessType, CareKind, Channel, Country, Language, Purpose, Role, SyncMode } from '../../shared/constants'
+import type { AppointmentStatus, BusinessType, CareKind, Channel, Country, Language, MessageKind, Purpose, Role, SyncMode } from '../../shared/constants'
 import type { Group, Verdict } from '../../shared/domain/experiment'
 import type { Freshness } from '../../shared/domain/schedule'
 import type { CustomerSnapshot, SegmentRules } from '../../shared/domain/segments'
@@ -44,7 +44,7 @@ export interface CustomerList {
 }
 export interface MessageSummary {
   id: string
-  kind: 'campaign' | CareKind
+  kind: MessageKind
   channel: Channel
   status: string
   reason: string | null
@@ -193,7 +193,7 @@ export interface Reward {
   active: boolean
 }
 export interface LoyaltyData {
-  program: { active: boolean; pointsPerVisit: number; referralPoints: number; startedAt: string | null }
+  program: { active: boolean; pointsPerVisit: number; referralPoints: number; startedAt: string | null; expireMonths: number | null }
   rewards: Reward[]
   totals: { earned: number; redeemed: number; rewards: number; members: number; open: number }
   top: { id: string; name: string; points: number }[]
@@ -202,6 +202,8 @@ export interface LoyaltyData {
 export interface CustomerLoyaltyData {
   active: boolean
   balance: number
+  /** Without a visit or a change before that day. */
+  expiresAt: string | null
   entries: { id: string; kind: string; points: number; note: string; createdAt: string }[]
   rewards: Reward[]
   invited: number
@@ -212,7 +214,7 @@ export interface FeedbackList {
   days: number
   ratings: { rating: number; n: number }[]
   team: { id: string; name: string }[]
-  feedback: { id: string; rating: number; comment: string; note: string; handledAt: string | null; createdAt: string; customerId: string; customerName: string; assignedTo: string | null }[]
+  feedback: { id: string; rating: number; comment: string; note: string; handledAt: string | null; createdAt: string; customerId: string; customerName: string; assignedTo: string | null; answer: { status: string; reason: string | null; body: string; channel: Channel; createdAt: string } | null }[]
 }
 export interface ReportGroup {
   name: string
@@ -228,7 +230,7 @@ export interface Reports {
   firstVisits: { counted: number; returned: number }
   services: ReportGroup[]
   staff: ReportGroup[]
-  messages: { kind: 'campaign' | CareKind; sent: number; visited: number }[]
+  messages: { kind: MessageKind; sent: number; visited: number }[]
 }
 export interface BusinessList {
   periodDays: number

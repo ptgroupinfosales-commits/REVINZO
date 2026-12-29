@@ -237,3 +237,93 @@ describe('loyalty keeps businesses apart', () => {
     expect((await b.owner.ok('GET', '/qr/checkins')).checkins[0].invitedBy).toBeNull()
   })
 })
+
+describe('loyalty card link', () => {
+  const tokenOf = async (b: Business, id: string) => ((await b.owner.ok('GET', `/loyalty/customers/${id}`)).cardUrl as string).split('/p/')[1]!
+  const open = async (token: string) => (await new Client().get(`/public/card/${token}`)).status
+
+  it('stops working once it is replaced, and nobody can go back by changing the number', async () => {
+    const [b, other] = [await createBusiness(), await createBusiness()]
+    await start(b)
+    const c = await createCustomer(b)
+    const old = await tokenOf(b, c.id)
+    expect(await open(old)).toBe(200)
+    const staff = await addMember(b, 'staff')
+    expectCode(await staff.post(`/loyalty/customers/${c.id}/card/replace`), 403, 'forbidden')
+    expect((await other.owner.post(`/loyalty/customers/${c.id}/card/replace`)).status).toBe(404)
+    expect(await open(old)).toBe(200)
+    const { cardUrl } = await b.owner.ok('POST', `/loyalty/customers/${c.id}/card/replace`)
+    const fresh = await tokenOf(b, c.id)
+    expect(cardUrl).toContain(fresh)
+    expect([await open(old), await open(fresh)]).toEqual([404, 200])
+    expect(await open(fresh.replace('.1~', '.0~'))).toBe(404)
+  })
+
+  it('keeps a replaced link dead after merging, and replaces the links of both profiles', async () => {
+    const b = await createBusiness()
+    await start(b)
+    const [keep, gone] = await samePerson(b)
+    const leaked = await tokenOf(b, gone.id)
+    await b.owner.ok('POST', `/loyalty/customers/${gone.id}/card/replace`)
+    const [second, first] = [await tokenOf(b, gone.id), await tokenOf(b, keep.id)]
+    await b.owner.ok('POST', `/customers/${keep.id}/merge`, { otherId: gone.id })
+    expect([await open(leaked), await open(second), await open(first)]).toEqual([404, 200, 200])
+    await b.owner.ok('POST', `/loyalty/customers/${keep.id}/card/replace`)
+    expect([await open(leaked), await open(second), await open(first), await open(await tokenOf(b, keep.id))]).toEqual([404, 404, 404, 200])
+  })
+})
+
+describe('expiry of points', () => {
+  /** As if the program and the rule had been there for that long. */
+  const age = (b: Business, days: number) => env.DB.prepare('UPDATE loyalty_programs SET started_at = ?1, expire_since = ?1 WHERE tenant_id = ?2').bind(new Date(Date.now() - days * DAY).toISOString(), b.id).run()
+  const card = (b: Business, id: string) => b.owner.ok('GET', `/loyalty/customers/${id}`)
+
+  it('takes points only from customers who stayed away long enough', async () => {
+    const [b, other] = [await createBusiness(), await createBusiness()]
+    await start(b, { expireMonths: 6 })
+    await start(other)
+    await age(b, 400)
+    await age(other, 400)
+    const [away, back, elsewhere] = [await createCustomer(b, { visits: [390, 300] }), await createCustomer(b, { visits: [390, 100] }), await createCustomer(other, { visits: [390] })]
+    expect(await card(b, away.id)).toMatchObject({ balance: 0, expiresAt: null })
+    expect((await card(b, away.id)).entries.map((e: { kind: string; points: number }) => [e.kind, e.points])).toContainEqual(['expired', -20])
+    expect(await card(b, back.id)).toMatchObject({ balance: 20, expiresAt: expect.any(String) })
+    expect(await card(other, elsewhere.id)).toMatchObject({ balance: 10, expiresAt: null })
+    // Looking at everyone gives the same, and once is enough.
+    expect((await b.owner.ok('GET', '/loyalty')).totals).toMatchObject({ open: 20, members: 2 })
+    // A new visit earns again, and the old points stay gone.
+    await visit(b, away.id)
+    expect(await points(b, away.id)).toBe(10)
+  })
+
+  it('gives everyone the full time after the rule is set or changed', async () => {
+    const b = await createBusiness()
+    await start(b)
+    await startEarlier(b, 400)
+    const c = await createCustomer(b, { visits: [390] })
+    expect(await points(b, c.id)).toBe(10)
+    await start(b, { expireMonths: 1 })
+    const { balance, expiresAt } = await card(b, c.id)
+    expect(balance).toBe(10)
+    expect(Date.parse(expiresAt)).toBeGreaterThan(Date.now() + 27 * DAY)
+    // Saving something else does not start the time again.
+    await env.DB.prepare('UPDATE loyalty_programs SET expire_since = ? WHERE tenant_id = ?').bind(new Date(Date.now() - 40 * DAY).toISOString(), b.id).run()
+    await start(b, { expireMonths: 1, pointsPerVisit: 12 })
+    expect(await points(b, c.id)).toBe(0)
+    expect((await b.owner.put('/loyalty/program', { active: true, pointsPerVisit: 10, referralPoints: 0, expireMonths: 61 })).status).toBe(422)
+  })
+
+  it('never happens while the program is paused', async () => {
+    const b = await createBusiness()
+    await start(b, { expireMonths: 1 })
+    await age(b, 100)
+    const c = await createCustomer(b, { visits: [20] })
+    expect(await points(b, c.id)).toBe(10)
+    await start(b, { active: false, expireMonths: 1 })
+    await env.DB.prepare('UPDATE appointments SET start_at = ? WHERE tenant_id = ?').bind(new Date(Date.now() - 90 * DAY).toISOString(), b.id).run()
+    expect(await card(b, c.id)).toMatchObject({ balance: 10, expiresAt: null })
+    // Starting again gives the full time once more.
+    await start(b, { expireMonths: 1 })
+    expect(await points(b, c.id)).toBe(10)
+  })
+})

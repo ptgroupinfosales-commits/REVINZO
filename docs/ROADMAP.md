@@ -12,9 +12,9 @@
 | 5 | Smart Recovery | Planned | – | Abandoned booking follow-up | 19 live, 17 |
 | 6 | Smart Confirm | Planned | – | Confirmations and replies | 19 live, 14 |
 | 7 | Smart Care | Available | Seven kinds of automatic messages, also come-back and birthday | – | 1, 17 |
-| 8 | Smart Feedback | Partial | Private rating, summary, open complaints, person responsible, internal note | Answering from the app | 7 |
+| 8 | Smart Feedback | Partial | Private rating, summary, open complaints, person responsible, internal note, one answer to the customer | Replies of the customer in the app | 7, 14 |
 | 9 | Smart Reviews | Partial | Own review link, shown after every rating and usable in messages; never rewarded | Reading reviews of Google and others | 8 |
-| 10 | Smart Loyalty | Available | Points ledger, rewards, corrections, personal card page | – | 1 |
+| 10 | Smart Loyalty | Available | Points ledger, rewards, corrections, optional expiry, personal card page with a replaceable link | – | 1 |
 | 11 | Smart QR | Available | Page, check-in, opt-out, entry for invited friends | – | 1, 17 |
 | 12 | Smart Wallet | Planned | – | Apple and Google passes | 10 |
 | 13 | Smart Referral | Available | Personal link, points for both after the first visit, monthly limit | – | 10, 11 |

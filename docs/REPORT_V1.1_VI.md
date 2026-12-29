@@ -14,11 +14,12 @@ chỉ chứa dữ liệu giả. Chưa có production, chưa gửi email thật, 
 | Email | Có bộ kết nối Brevo, mặc định là mô phỏng. Email tài khoản tách riêng với chiến dịch |
 | Ngôn ngữ | Hết lẫn ngôn ngữ, đổi ngôn ngữ ngay trên mọi trang, đã soát toàn bộ câu chữ (chưa phải người bản ngữ) |
 | Trang tổng quan | So sánh với kỳ trước, khách theo tình trạng, lượt ghé theo tuần; menu điện thoại gọn hơn |
-| Tích điểm và giới thiệu bạn | Điểm theo lượt ghé, đổi quà tại quầy, thẻ tích điểm riêng cho khách, liên kết giới thiệu qua trang QR |
+| Tích điểm và giới thiệu bạn | Điểm theo lượt ghé, đổi quà tại quầy, thẻ tích điểm riêng cho khách (đổi được liên kết), tùy chọn thời hạn điểm, liên kết giới thiệu qua trang QR |
 | Tin tự động mới | Mời khách lâu chưa quay lại, chúc mừng sinh nhật |
 | Báo cáo và nhóm so sánh | Lượt ghé theo tháng, tỷ lệ quay lại theo dịch vụ và nhân viên; chiến dịch có nhóm ngẫu nhiên không nhận tin để so sánh |
 | Nhiều doanh nghiệp | Xem chung một trang, tự thêm doanh nghiệp, dữ liệu tách riêng |
-| Góp ý và đánh giá | Giao người phụ trách, ghi chú; mọi khách đều thấy liên kết đánh giá như nhau |
+| Bảo mật của nhóm | Chủ có thể bắt buộc cả nhóm đăng nhập hai bước, xem lần đăng nhập sai và sự kiện bảo mật |
+| Góp ý và đánh giá | Giao người phụ trách, ghi chú, trả lời khách (mô phỏng); mọi khách đều thấy liên kết đánh giá như nhau |
 | Tác vụ nền | Có giới hạn theo gói Cloudflare, tự tiếp tục khi dở dang, chia lượt công bằng giữa các doanh nghiệp |
 | Môi trường TEST | Đã cấu hình `revinzo-test` và `revinzo-test-db`, có mã truy cập cho người thử nghiệm và bước kiểm tra trước khi triển khai |
 
@@ -27,8 +28,8 @@ chỉ chứa dữ liệu giả. Chưa có production, chưa gửi email thật, 
 | Kiểm tra | Kết quả |
 | --- | --- |
 | Typecheck, lint | Không lỗi |
-| Unit và integration | 247/247 đạt |
-| Trình duyệt (máy tính và điện thoại, bốn ngôn ngữ) | 36/36 đạt |
+| Unit và integration | 257/257 đạt |
+| Trình duyệt (máy tính và điện thoại, bốn ngôn ngữ) | 38/38 đạt |
 | Build, dry-run cho TEST | Đạt |
 | `npm audit` | 0 lỗ hổng đã biết |
 
