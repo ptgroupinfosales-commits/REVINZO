@@ -11,26 +11,27 @@ merged). `git log -1` shows the latest commit. PRODUCTION does not exist.
 | Summary in Vietnamese | [REPORT_V1.1_VI.md](REPORT_V1.1_VI.md) |
 | Test results | [TEST_PLAN.md](TEST_PLAN.md) |
 | Open points | [KNOWN_ISSUES.md](KNOWN_ISSUES.md), [SECURITY.md](SECURITY.md) |
-| Proposed prices and resellers, in Vietnamese | [COMMERCIAL_PLAN_VI.md](COMMERCIAL_PLAN_VI.md) |
+| Prices and resellers, in Vietnamese | [COMMERCIAL_PLAN_VI.md](COMMERCIAL_PLAN_VI.md) |
 | Measurements and the Free plan | [CLOUDFLARE_LIMITS.md](CLOUDFLARE_LIMITS.md) |
 
 ## State on 29 December 2026
 
-- No half-finished code. Migrations 0001 to 0013 are applied locally and on TEST.
+- No half-finished code. Migrations 0001 to 0014 are applied locally and on TEST.
 - Test results are in TEST_PLAN. TEST holds 84 customers, 292 visits, 2 businesses and 4 users, unchanged by the migrations.
-- TEST runs commit `f52675b`, Worker version `11a7b33e-b7d6-4a0f-99f2-2162d1bc6c25`. Later commits only change documentation.
-- Point before migration 0013, usable until 5 January 2027: bookmark `00000002-00000102-00005150-078d453b31233b65eaa43a1440ad807d`. The code of
-  `b9af86a` also works without going back in the database.
+- TEST runs commit `6aa159e`, Worker version `a23114ea-ddae-404a-a208-9a0df01418c4`. Later commits only change documentation.
+- Point before migration 0014, usable until 5 January 2027: bookmark `00000004-00000000-00005150-602a318a21f28743a98b7b54556df796`. The code of
+  `95fb872` also works without going back in the database.
 - Restore points of the TEST database are kept by Cloudflare for 7 days on the Free plan. Restoring replaces the whole database, so only on the owner's word.
 - Loyalty and the two-step rule are off on TEST until an owner switches them on.
+- To use Platform (prices, resellers) on TEST, one account must be made platform administrator in the database. Nobody is one yet. See DEPLOYMENT.
 
 ## Unfinished
 
-Nothing is half finished. Useful next, free of charge: bounce handling for a real email provider, a cheaper first count of the reports, and
-closing the small gap when two people reach a plan limit at the same moment.
+Nothing is half finished. Useful next, free of charge: bounce handling for a real email provider, a cheaper first count of the reports, asking for
+the password again before an administrator gives someone access to a reseller, and one trial per person.
 
 Not possible without an outside service or a decision of the owner: modules 4, 5, 6, 12, 14, 15, 16 and 22 for real (simulated under Settings → Upcoming
-features), prices and payment, real messages.
+features), payment and invoices, real messages.
 
 ## For the owner
 
@@ -38,14 +39,14 @@ features), prices and payment, real messages.
 2. Renew the API token before 5 January 2027 if more deployments are needed. The running demo does not need it.
 3. Native speakers check the Vietnamese, Dutch and Slovak texts, account emails included.
 4. Review the pull request.
-5. Decide on the plans, prices and resellers: [COMMERCIAL_PLAN_VI.md](COMMERCIAL_PLAN_VI.md).
+5. The prices €0, 19, 39 and 79 are provisional. Decide on the final prices and the terms for resellers: [COMMERCIAL_PLAN_VI.md](COMMERCIAL_PLAN_VI.md).
 6. Later, only by the owner's decision: Workers Paid (*Moving to Workers Paid* in DEPLOYMENT), a Brevo account with a verified sender, real email.
 
 ## How to continue
 
 1. `git fetch origin develop/revinzo-v1 && git checkout develop/revinzo-v1 && git pull`
 2. `npm install`, then `npm run check`, then `npm run test:e2e` (about 4 minutes). Not at the same time: both use `dist`.
-3. Read CLAUDE.md, KNOWN_ISSUES and ROADMAP, and start with the first unfinished item. A new migration gets number 0014; never edit an older one.
+3. Read CLAUDE.md, KNOWN_ISSUES and ROADMAP, and start with the first unfinished item. A new migration gets number 0015; never edit an older one.
 4. Before a migration on TEST: `npx wrangler d1 time-travel info DB --env test`, then `npx wrangler d1 migrations apply DB --env test --remote`.
 5. Deploying from a cloud session does not touch the secrets. Never print or replace `APP_SECRET` or `TEST_ACCESS_CODE`.
 
