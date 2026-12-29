@@ -2,7 +2,8 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import { CHANNELS, ROLES } from '../../shared/constants'
 import { normalizeEmail, normalizePhone } from '../../shared/domain/phone'
-import { MODULE_KEYS, moduleDef } from '../../shared/modules'
+import { MODULE_KEYS, moduleInfo } from '../../shared/modules'
+import { OFFERED_PLANS } from '../../shared/plans'
 import { businessSchema, inviteSchema, reauthSchema, serviceSchema, staffSchema } from '../../shared/schemas'
 import { settingsSchema } from '../../shared/settings'
 import type { AppContext } from '../env'
@@ -16,6 +17,7 @@ import { readBody } from '../lib/util'
 import { reauthenticate } from '../services/account'
 import { addressHash, suppressStatement } from '../services/consent'
 import { expiredCustomerSql, retentionCutoff } from '../services/customers'
+import { assertMemberLeft, loadSubscription, planView } from '../services/plans'
 
 export const business = new Hono<AppContext>()
 
@@ -134,6 +136,7 @@ business.post('/team/invitations', allow('team.manage'), async (c) => {
   const t = c.get('tenant').id
   const member = await c.env.DB.prepare('SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.tenant_id = ? AND u.email = ?').bind(t, email).first()
   if (member) throw new ApiError(409, 'already_member')
+  await assertMemberLeft(c.env, t, { email })
   const token = randomToken()
   const id = newId()
   const at = Date.now()
@@ -298,11 +301,29 @@ business.post('/suppressions', allow('settings.write'), async (c) => {
   return c.json({ ok: true }, 201)
 })
 
-// --- Modules and audit log ---
+// --- Plan, modules and audit log ---
 
-business.get('/modules', allow('settings.read'), (c) => {
+business.get('/plan', allow('settings.read'), async (c) => c.json(await planView(c.env, c.get('tenant').id)))
+
+/** Only a request: a platform administrator decides, and nothing is paid here. Null takes it back. */
+business.post('/plan/request', allow('settings.write'), async (c) => {
+  const { plan } = await readBody(c, z.object({ plan: z.enum(OFFERED_PLANS).nullable() }))
+  const t = c.get('tenant').id
+  const at = new Date().toISOString()
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT INTO subscriptions (tenant_id, requested_plan, requested_at, updated_at) VALUES (?1, ?2, ?3, ?4)
+       ON CONFLICT (tenant_id) DO UPDATE SET requested_plan = ?2, requested_at = ?3, updated_at = ?4`,
+    ).bind(t, plan, plan && at, at),
+    auditStatement(c.env.DB, { tenantId: t, actorId: c.get('user').id, action: plan ? 'plan.requested' : 'plan.request_cancelled', metadata: { plan } }),
+  ])
+  return c.json({ ok: true })
+})
+
+business.get('/modules', allow('settings.read'), async (c) => {
   const enabled = c.get('modules')
-  return c.json({ modules: MODULE_KEYS.map((key) => ({ key, ...moduleDef(key), enabled: enabled[key] })) })
+  const { plan } = await loadSubscription(c.env, c.get('tenant').id)
+  return c.json({ modules: MODULE_KEYS.map((key) => ({ key, ...moduleInfo(key, c.env.APP_ENV === 'production'), enabled: enabled[key], inPlan: plan.modules.includes(key) })) })
 })
 
 business.get('/audit', allow('audit.read'), async (c) => {

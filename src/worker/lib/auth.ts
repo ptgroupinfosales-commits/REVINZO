@@ -5,6 +5,7 @@ import { resolveModules, type ModuleKey } from '../../shared/modules'
 import { can, type Permission } from '../../shared/permissions'
 import { parseSettings } from '../../shared/settings'
 import type { AppContext, Env, Tenant } from '../env'
+import { subscriptionStatement, toSubscription } from '../services/plans'
 import { randomToken, safeEqual, sha256 } from './crypto'
 import { ApiError } from './errors'
 
@@ -138,10 +139,11 @@ export async function loadTenant(env: Env, id: string): Promise<Tenant | null> {
 }
 
 export async function loadModules(env: Env, tenantId: string): Promise<Record<ModuleKey, boolean>> {
-  const { results } = await env.DB.prepare('SELECT module_key, enabled FROM feature_flags WHERE tenant_id = ?')
-    .bind(tenantId)
-    .all<{ module_key: string; enabled: number }>()
-  return resolveModules(Object.fromEntries(results.map((r) => [r.module_key, r.enabled === 1])))
+  const [flags, subscription] = (await env.DB.batch([
+    env.DB.prepare('SELECT module_key, enabled FROM feature_flags WHERE tenant_id = ?').bind(tenantId),
+    subscriptionStatement(env, tenantId),
+  ])) as [D1Result<{ module_key: string; enabled: number }>, D1Result]
+  return resolveModules(Object.fromEntries(flags.results.map((r) => [r.module_key, r.enabled === 1])), toSubscription(subscription.results[0] as never).plan.modules)
 }
 
 /**

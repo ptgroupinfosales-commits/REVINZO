@@ -6,6 +6,7 @@ import { normalizeEmail, normalizePhone } from '../../shared/domain/phone'
 import type { Env, Tenant } from '../env'
 import { auditStatement } from '../lib/audit'
 import { newId } from '../lib/crypto'
+import { assertCustomersLeft } from './plans'
 import { ApiError, notFound } from '../lib/errors'
 import { chunk } from '../lib/util'
 
@@ -305,6 +306,9 @@ export async function commitImport(env: Env, tenant: Tenant, userId: string, id:
       else skipped.push(r.row_number)
     }
   }
+
+  // All or nothing: half a list is harder to deal with than none.
+  if (imp.kind === 'customers') await assertCustomersLeft(env, tenant.id, created.length)
 
   const each = (items: unknown[], sql: string) => chunk(items, PAGE).map((page) => env.DB.prepare(sql).bind(tenant.id, id, at, JSON.stringify(page)))
   const statements: D1PreparedStatement[] = []

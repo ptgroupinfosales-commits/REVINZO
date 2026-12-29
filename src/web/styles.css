@@ -277,3 +277,10 @@ th.num, td.num { text-align: right; }
 
 .codes { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 6px; }
 .codes code { font-size: 1rem; overflow-wrap: anywhere; }
+.plans { display: grid; gap: 16px; margin-top: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+.plans > li { display: flex; flex-direction: column; gap: 12px; }
+.plans .btn { margin-top: auto; }
+.pass { display: grid; gap: 6px; max-width: 320px; min-height: 120px; padding: 18px; border-radius: 14px; color: #fff; align-content: space-between; overflow-wrap: anywhere; }
+.swatch { width: 16px; height: 16px; border-radius: 4px; margin-right: 8px; }
+.card > .cols { margin-top: 16px; }
+.card > .section-title { margin-top: 24px; }

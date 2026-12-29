@@ -18,6 +18,7 @@ import { campaigns } from './routes/campaigns'
 import { care } from './routes/care'
 import { customers } from './routes/customers'
 import { growth } from './routes/growth'
+import { lab } from './routes/lab'
 import { loyalty } from './routes/loyalty'
 import { platform } from './routes/platform'
 import { publicRoutes } from './routes/public'
@@ -94,6 +95,7 @@ app.route('/campaigns', campaigns)
 app.route('/care', care)
 app.route('/qr', qr)
 app.route('/loyalty', loyalty)
+app.route('/lab', lab)
 app.route('/reports', reports)
 app.route('/sync', sync)
 

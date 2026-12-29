@@ -24,6 +24,7 @@ import {
 } from '../services/customers'
 import { commitImport, getImport, previewImport, rollbackImport } from '../services/imports'
 import { mergeCustomers } from '../services/merge'
+import { assertCustomersLeft } from '../services/plans'
 import { CUSTOMERS, loadSnapshots, queryCustomers } from '../services/snapshots'
 
 export const customers = new Hono<AppContext>()
@@ -79,6 +80,7 @@ customers.post('/', allow('customers.write'), async (c) => {
     const duplicates = await findDuplicates(c.env, t.id, contact)
     if (duplicates.length) throw new ApiError(409, 'duplicate_customer', { duplicates })
   }
+  await assertCustomersLeft(c.env, t.id)
   const id = newId()
   await c.env.DB.batch([
     insertCustomerStatement(c.env, t.id, id, { ...body, ...contact }, 'manual'),

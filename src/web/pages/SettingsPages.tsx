@@ -1,6 +1,7 @@
-import { useState, type ReactNode } from 'react'
+import { lazy, useState, type ReactNode } from 'react'
 import { Link, Navigate, useParams } from 'react-router'
 import { BUSINESS_TYPES, CHANNELS, COUNTRY_CODES, LANGUAGES, ROLES, SYNC_MODES, type Channel, type Language, type Role, type SyncMode } from '../../shared/constants'
+import { isBuilt } from '../../shared/modules'
 import type { MessageKey } from '../../shared/i18n'
 import type { Permission } from '../../shared/permissions'
 import type { TenantSettings } from '../../shared/settings'
@@ -9,11 +10,14 @@ import { CloseBusinessCard, SecurityCards } from '../components/security'
 import { SignOut } from '../components/Shell'
 import { Badge, Button, ButtonLink, Card, Check, Confirm, ErrorNotice, Load, Notice, PageHead, SelectField, TextArea, TextField } from '../components/ui'
 import { BusinessSecurity } from './SecurityPage'
+import { PlanSettings } from './PlanPage'
 import { api } from '../lib/api'
 import { useAction, useApi } from '../lib/hooks'
 import { LANGUAGE_NAMES, useI18n } from '../lib/i18n'
 import { useBusiness, useSession } from '../lib/session'
 import type { Catalog, ModuleInfo, SyncState } from '../lib/types'
+
+const LabPage = lazy(() => import('./LabPage').then((m) => ({ default: m.LabPage })))
 
 const SECTIONS: { key: string; label: MessageKey; permission?: Permission; page: () => ReactNode }[] = [
   { key: 'business', label: 'settings.business', permission: 'settings.write', page: () => <BusinessSettings /> },
@@ -23,7 +27,9 @@ const SECTIONS: { key: string; label: MessageKey; permission?: Permission; page:
   { key: 'privacy', label: 'settings.privacy', permission: 'settings.write', page: () => <PrivacySettings /> },
   { key: 'team', label: 'settings.team', permission: 'team.manage', page: () => <TeamSettings /> },
   { key: 'security', label: 'settings.security', permission: 'audit.read', page: () => <BusinessSecurity /> },
+  { key: 'plan', label: 'settings.plan', permission: 'settings.read', page: () => <PlanSettings /> },
   { key: 'modules', label: 'settings.modules', permission: 'settings.read', page: () => <ModulesSettings /> },
+  { key: 'lab', label: 'settings.lab', permission: 'growth.read', page: () => <LabPage /> },
   { key: 'audit', label: 'settings.audit', permission: 'audit.read', page: () => <AuditSettings /> },
   { key: 'account', label: 'settings.account', page: () => <AccountSettings /> },
 ]
@@ -31,8 +37,8 @@ const SECTIONS: { key: string; label: MessageKey; permission?: Permission; page:
 export function SettingsPage() {
   const { section } = useParams()
   const { t } = useI18n()
-  const { can, has } = useBusiness()
-  const visible = SECTIONS.filter((s) => (!s.permission || can(s.permission)) && (s.key !== 'sync' || has('sync')))
+  const { can, has, business } = useBusiness()
+  const visible = SECTIONS.filter((s) => (!s.permission || can(s.permission)) && (s.key !== 'sync' || has('sync')) && (s.key !== 'lab' || business.lab))
   const current = visible.find((s) => s.key === section)
   if (section && !current) return <Navigate to="/settings" replace />
   if (!current) {
@@ -618,7 +624,7 @@ export function ModuleList({ modules, action }: { modules: ModuleInfo[]; action?
         <li key={m.key}>
           <span>
             {m.number}. {m.name}
-            {m.status !== 'planned' && !m.enabled && <small>{t('modules.off')}</small>}
+            {isBuilt(m.key) && !m.enabled && <small>{t(m.inPlan ? 'modules.off' : 'modules.notInPlan')}</small>}
           </span>
           <span className="actions">
             <Badge tone={m.status === 'available' ? 'good' : m.status === 'partial' ? 'warn' : 'neutral'}>{t(`moduleStatus.${m.status}`)}</Badge>

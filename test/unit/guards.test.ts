@@ -38,6 +38,14 @@ describe('the source code', () => {
     expect(readFileSync('src/worker/routes/customers.ts', 'utf8')).toMatch(/const where = `c\.tenant_id = \?1 AND/)
   })
 
+  it('keeps simulations away from everything real', () => {
+    const files = [readFileSync('src/worker/routes/lab.ts', 'utf8'), readFileSync('src/shared/domain/lab.ts', 'utf8')]
+    const tables = files.flatMap((t) => [...t.matchAll(/(?:FROM|JOIN|INTO|UPDATE) ([a-z_]+)/g)].map((m) => m[1]))
+    expect([...new Set(tables)]).toEqual(['lab_states'])
+    // Neither the outbox nor a provider nor a service with database access.
+    for (const t of files) expect(t).not.toMatch(/from '\.\.\/(services|providers|email)\/|fetch\(/)
+  })
+
   it('asks for a permission on every route of a business', () => {
     const open: string[] = []
     for (const { file, text } of read('src/worker/routes')) {

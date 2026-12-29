@@ -4,6 +4,7 @@ import type { Env, Tenant } from '../env'
 import { auditStatement } from '../lib/audit'
 import { newId } from '../lib/crypto'
 import { ApiError } from '../lib/errors'
+import { customersLeft } from './plans'
 import { log } from '../lib/log'
 import { chunk } from '../lib/util'
 import type { ExternalAppointment, ExternalCustomer, SyncAdapter } from '../providers/sync-adapter'
@@ -140,6 +141,8 @@ async function applyCustomers(env: Env, tenant: Tenant, source: string, records:
   const existing = new Map(byExternal.results.map((c) => [c.external_id!, c]))
   const erasedHashes = new Set(erased.results.map((e) => e.external_id_hash))
   const claimed = new Set<string>()
+  // Only looked up when somebody new arrives.
+  let room: number | null = null
   const statements: D1PreparedStatement[] = []
   const at = new Date().toISOString()
 
@@ -182,6 +185,12 @@ async function applyCustomers(env: Env, tenant: Tenant, source: string, records:
       )
       counts.customersLinked++
     } else {
+      room ??= await customersLeft(env, tenant.id)
+      if (room <= 0) {
+        errors.push({ type: 'customer', externalId: v.externalId, code: 'plan_customers_full' })
+        continue
+      }
+      room--
       statements.push(
         env.DB.prepare(
           `INSERT INTO customers (id, tenant_id, first_name, last_name, email, phone, language, source, external_source, external_id, created_at, updated_at)

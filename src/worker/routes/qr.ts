@@ -11,6 +11,7 @@ import { readBody } from '../lib/util'
 import { askConsent } from '../services/consent-requests'
 import { referralStatement, referrerOf } from '../services/loyalty'
 import { findDuplicates, getCustomer, insertCustomerStatement } from '../services/customers'
+import { assertCustomersLeft } from '../services/plans'
 
 export const qr = new Hono<AppContext>()
 qr.use(requireModule('qr'))
@@ -80,6 +81,7 @@ qr.post('/checkins/:id/confirm', allow('checkins.manage'), async (c) => {
   const existing = customerId ? await getCustomer(c.env, t, customerId) : null
   if (existing && !(row.email && existing.email === row.email) && !(row.phone && existing.phone === row.phone)) throw new ApiError(409, 'contact_mismatch')
   if (!existing && (await findDuplicates(c.env, t, row)).length > 0) throw new ApiError(409, 'duplicate_customer')
+  if (!existing) await assertCustomersLeft(c.env, t)
 
   const id = existing?.id ?? newId()
   // An existing profile keeps its own details; consent applies to the addresses that match.

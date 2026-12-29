@@ -29,7 +29,7 @@ describe('translations', () => {
       'field.email', 'field.status', 'field.website', 'businessType.barbershop', 'businessType.restaurant', 'channel.email', 'channel.sms',
       'channel.whatsapp', 'role.manager', 'overview.week', 'consentSource.qr_checkin', 'privacy.title', 'import.title', 'feedback.title', 'qr.published',
       'qr.hidden', 'qr.checkins', 'settings.privacy', 'settings.team', 'settings.modules', 'twoStep.code', 'syncMode.abookbeauty_mock',
-      'actor.platform_admin', 'platform.title',
+      'actor.platform_admin', 'platform.title', 'plan.pilot', 'plan.pro',
     ]
     for (const language of LANGUAGES.filter((l) => l !== 'en')) {
       const dict = dictionaries[language] as Record<string, string>

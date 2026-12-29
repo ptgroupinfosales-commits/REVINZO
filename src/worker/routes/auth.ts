@@ -17,6 +17,7 @@ import { ownVerifyMails, rememberSignup, signupMails } from '../lib/test-mailbox
 import { readBody } from '../lib/util'
 import { ACCOUNT_COLUMNS, createLink, findLink, proveIdentity, reauthenticate, sendNotice, sendVerification, spendCode, type AccountRow } from '../services/account'
 import { createBusinessStatements } from '../services/businesses'
+import { assertMemberLeft } from '../services/plans'
 import { loadFreshness } from '../services/snapshots'
 import { isSendingPaused } from '../services/delivery'
 
@@ -152,6 +153,7 @@ auth.get('/me', requireUser, async (c) => {
             freshness: await loadFreshness(c.env, tenant, new Date()),
             twoStepNeeded: tenant.settings.security.requireTwoStep && !user.twoStep,
             messageProvider: { key: 'mock', simulated: true },
+            lab: c.env.APP_ENV !== 'production',
           }
         : null,
   })
@@ -459,6 +461,7 @@ auth.post('/invitations/accept', async (c) => {
   const inv = await findInvitation(c.env, body.token)
   if (!inv) throw new ApiError(404, 'invitation_invalid')
   await rateLimit(c, 'login-account', inv.email, 10, 900)
+  await assertMemberLeft(c.env, inv.tenant_id, null)
   const at = new Date().toISOString()
   const db = c.env.DB
   const existing = await db.prepare(`SELECT ${ACCOUNT_COLUMNS} FROM users WHERE email = ?`).bind(inv.email).first<AccountRow>()

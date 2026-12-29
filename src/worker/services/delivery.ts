@@ -12,6 +12,7 @@ import type { MessageProvider } from '../providers/message-provider'
 import { addressFor, addressHash, addressMark, contactBlock, loadConsentState, type ConsentState } from './consent'
 import { birthdaysToday, RETURN_STATUS } from './care'
 import { cardUrl } from './loyalty'
+import { countMonthStatement, messagesLeftThisMonth } from './plans'
 import { loadFreshness, loadSnapshots } from './snapshots'
 
 const LEASE_MS = 2 * 60_000
@@ -43,6 +44,8 @@ export interface RunSummary {
   failed: number
   retrying: number
   paused: boolean
+  /** The messages of this month are used up. The rest waits. */
+  planLimit?: boolean
 }
 
 export interface RenderedMessage {
@@ -302,6 +305,9 @@ export async function processTenant(
   const summary: RunSummary = { claimed: 0, sent: 0, skipped: 0, deferred: 0, failed: 0, retrying: 0, paused: false }
   if (await isSendingPaused(env, tenant.id)) return { ...summary, paused: true }
   if (modules.growth) await enqueueDueCampaigns(env, tenant.id, now)
+  const left = await messagesLeftThisMonth(env, tenant.id, now)
+  if (left <= 0) return { ...summary, planLimit: true }
+  limit = Math.min(limit, left)
 
   const iso = now.toISOString()
   // Crashed after handing over to the provider. Retry only when the provider can recognise the repeat.
@@ -389,6 +395,7 @@ export async function processTenant(
     }
   }
 
+  if (summary.sent) await countMonthStatement(env, tenant.id, now, summary.sent).run()
   await env.DB.prepare(
     `UPDATE campaigns SET status = 'completed', completed_at = ?1, updated_at = ?1
      WHERE tenant_id = ?2 AND status = 'sending' AND NOT EXISTS (

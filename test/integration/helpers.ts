@@ -225,3 +225,11 @@ export async function withTwoStep(b: Business) {
   const { recoveryCodes } = await b.owner.ok('POST', '/auth/two-step/enable', { code: await totpCode(secret, step() - 1) })
   return { secret: secret as string, uri: uri as string, recoveryCodes: recoveryCodes as string[], email: await emailOf(b.owner) }
 }
+
+/** Someone who operates the platform: a separate person with two-step sign-in. */
+export async function createAdmin(): Promise<Client> {
+  const b = await createBusiness('PT')
+  await withTwoStep(b)
+  await env.DB.prepare('UPDATE users SET is_platform_admin = 1 WHERE email = ?').bind(await emailOf(b.owner)).run()
+  return b.owner
+}
