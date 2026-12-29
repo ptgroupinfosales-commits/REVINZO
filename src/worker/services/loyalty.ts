@@ -28,7 +28,8 @@ export const REFERRALS_PER_MONTH = 10
 export function settleStatements(env: Env, tenantId: string, ids: string[] | null): D1PreparedStatement[] {
   const wanted = ids && JSON.stringify(ids)
   const at = new Date().toISOString()
-  const only = (column: string) => `(?3 IS NULL OR ${column} IN (SELECT value FROM json_each(?3)))`
+  // Two texts instead of one with OR: only then does SQLite read just the visits of these customers.
+  const only = (column: string) => (ids ? `${column} IN (SELECT value FROM json_each(?3))` : '?3 IS NULL')
   const earned = `EXISTS (SELECT 1 FROM appointments a WHERE a.tenant_id = r.tenant_id AND a.customer_id = r.customer_id AND a.status = 'completed' AND a.start_at >= substr(r.created_at, 1, 10))`
   const run = (sql: string) => env.DB.prepare(sql).bind(tenantId, at, wanted)
   return [

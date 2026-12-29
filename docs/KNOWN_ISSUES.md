@@ -4,7 +4,7 @@
 
 - Messages are never really sent. The mock provider only records them.
 - ABOOKBEAUTY is a demo adapter with invented data. There is no real connection.
-- 11 of the 22 modules are not built; see ROADMAP.
+- 8 of the 22 modules are not built; see ROADMAP.
 - Account emails and confirmations are simulated. The Brevo adapter was tested with invented answers, never with Brevo itself.
 - Invitation links are passed on by hand.
 - A single user account can only be deleted together with its business.
@@ -25,11 +25,22 @@
 - The first business you sign in to is your oldest one.
 - Someone can block an account for 15 minutes with ten wrong passwords.
 - Light theme only.
+- Points are counted when someone looks at them, so there is no job for it. Points do not expire.
+- Visits before the loyalty program started, or while it was off, earn nothing.
+- Points already spent stay spent when the visit behind them is corrected; the balance can then be below zero.
+- Whoever has the link of a loyalty card sees the first name and the points. The link cannot be replaced.
+- Two people can still invite each other with invented new customers. Points only come after a recorded visit, and at most 10 invitations
+  per customer count in 30 days.
+- A comparison group needs at least 30 customers in each group before the app draws a conclusion.
+- Months in the reports follow the present clock of the business, so a visit around midnight can fall in the next month after a clock change.
+- New kinds of automatic messages are not added to existing businesses by themselves; choose them under Automatic messages.
 
 ## Scale
 
 - Return status is computed when it is read. With 10,000 customers and 80,000 visits the
   slowest pages took about 0.4 seconds locally; hosted times for that size are not known. Store it when that becomes too slow.
+- Reports and the loyalty page read all visits of the business. At the size above they took about 0.8 and 0.7 seconds, and use a noticeable
+  part of the daily reading limit of D1 on the Free plan when opened often.
 - With paid limits the schedule sends about 240 messages per minute for all businesses together. More needs a queue. With Free limits it is 10 per minute
   and 2,000 per day.
 - On the Free plan customers without visits are deleted automatically at most 10 at a time, every 6 hours.

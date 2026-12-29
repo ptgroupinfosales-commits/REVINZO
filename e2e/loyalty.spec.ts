@@ -12,7 +12,7 @@ test('loyalty: start the program, invite a friend, give a reward', async ({ page
   await page.getByRole('button', { name: 'Start program' }).click()
   await expect(page.getByRole('button', { name: 'Stop program' })).toBeVisible()
   await page.getByLabel('New reward').fill('Free styling')
-  await page.locator('form', { hasText: 'New reward' }).getByLabel('points').fill('20')
+  await page.locator('form', { hasText: 'New reward' }).getByLabel('Points').fill('20')
   await page.getByRole('button', { name: 'Add', exact: true }).click()
   await expect(page.getByLabel('Reward', { exact: true })).toHaveValue('Free styling')
 

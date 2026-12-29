@@ -858,6 +858,7 @@ export const nl: Dictionary = {
   'loyalty.reward': 'Beloning',
   'loyalty.newReward': 'Nieuwe beloning',
   'loyalty.points': 'punten',
+  'loyalty.pointsField': 'Punten',
   'loyalty.offered': 'Wordt aangeboden',
   'loyalty.members': 'Klanten met punten',
   'loyalty.open': 'Nog niet gebruikte punten',

@@ -46,6 +46,7 @@ secrets found in the repository history.
 | No two-factor sign-in | Medium | Fixed: mandatory for platform administrators since V1.1 |
 | A changed `APP_SECRET` makes stored two-step secrets unreadable | Low | Open: recovery codes keep working; set two-step up again |
 | Two profiles of one person could hold a consent and an opt-out at once | Low | Fixed: merging keeps the opt-out |
+| Loyalty card links do not expire | Low | Accepted: the page shows a first name, points and rewards, and nothing can be spent there |
 | Unsubscribe and feedback links do not expire | Low | Accepted: an opt-out must keep working. The page shows only the channel choices |
 
 ## Review of V1.1

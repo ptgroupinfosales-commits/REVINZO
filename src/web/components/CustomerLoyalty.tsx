@@ -109,7 +109,7 @@ export function CustomerLoyalty({ customerId }: { customerId: string }) {
               })
             }}
           >
-            <TextField label={t('loyalty.points')} name="points" type="number" min={-100000} max={100000} hint={t('loyalty.adjustHint')} required />
+            <TextField label={t('loyalty.pointsField')} name="points" type="number" min={-100000} max={100000} hint={t('loyalty.adjustHint')} required />
             <TextField label={t('loyalty.reason')} name="note" minLength={3} maxLength={200} required />
             <ErrorNotice error={error} />
             <div className="actions end">

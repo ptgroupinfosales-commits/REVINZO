@@ -139,7 +139,7 @@ function RewardRow({ reward, editable, onSaved }: { reward?: Reward; editable: b
       }}
     >
       <TextField label={t(reward ? 'loyalty.reward' : 'loyalty.newReward')} name="name" defaultValue={reward?.name} maxLength={100} disabled={!editable} required />
-      <TextField label={t('loyalty.points')} name="points" type="number" min={1} max={100000} defaultValue={reward?.points} disabled={!editable} required />
+      <TextField label={t('loyalty.pointsField')} name="points" type="number" min={1} max={100000} defaultValue={reward?.points} disabled={!editable} required />
       {editable && (
         <Button type="submit" variant="secondary" busy={busy}>
           {t(reward ? 'common.save' : 'common.add')}

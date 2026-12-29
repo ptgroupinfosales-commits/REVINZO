@@ -857,6 +857,7 @@ export const en = {
   'loyalty.reward': 'Reward',
   'loyalty.newReward': 'New reward',
   'loyalty.points': 'points',
+  'loyalty.pointsField': 'Points',
   'loyalty.offered': 'Offered',
   'loyalty.members': 'Customers with points',
   'loyalty.open': 'Points not yet used',

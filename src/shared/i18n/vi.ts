@@ -846,6 +846,7 @@ export const vi: Dictionary = {
   'loyalty.reward': 'Phần quà',
   'loyalty.newReward': 'Phần quà mới',
   'loyalty.points': 'điểm',
+  'loyalty.pointsField': 'Số điểm',
   'loyalty.offered': 'Đang áp dụng',
   'loyalty.members': 'Khách có điểm',
   'loyalty.open': 'Điểm chưa dùng',

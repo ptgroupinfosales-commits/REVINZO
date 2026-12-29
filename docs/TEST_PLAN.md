@@ -57,6 +57,8 @@ Files are in `test/integration` unless they start with `e2e` or `test/unit`.
 | Sign-up, password reset, recovery, confirmed address | `account-email`; `e2e/account` |
 | Confirmed consent, opt-outs, merged profiles | `consent-confirmation`; `e2e/account` |
 | Access to TEST, cookies, no simulated mailbox in production | `hosted` |
+| Points ledger, spending at the same moment, referral limits, card page, separation of businesses | `loyalty`; `e2e/loyalty` |
+| Come-back and birthday messages, comparison group, reports, feedback follow-up, several businesses | `growth-tools`; `test/unit/experiment`; `e2e/loyalty` |
 | Brevo adapter with invented answers, email texts, IPv6 limits | `test/unit/email` |
 | Business in every query, permission on every route, check before deploying | `test/unit/guards` |
 | Free plan limits, daily limit, continuing where a run stopped | `jobs` |
@@ -67,8 +69,8 @@ Files are in `test/integration` unless they start with `e2e` or `test/unit`.
 | Check | Result |
 | --- | --- |
 | Types and lint | No errors, no warnings |
-| Unit and integration | 213 of 213 passed |
-| End to end | 33 of 33 passed |
+| Unit and integration | 247 of 247 passed |
+| End to end | 36 of 36 passed |
 | Build, dry-run for TEST | Passed |
 | `npm audit` | 0 known vulnerabilities |
 

@@ -65,7 +65,8 @@ function Months({ d }: { d: Reports }) {
   const name = new Intl.DateTimeFormat(LOCALES[language], { month: 'long', year: 'numeric', timeZone: 'UTC' })
   return (
     <ul className="status-bars month-bars">
-      {d.months.toReversed().map((m) => (
+      {/* A young business does not need a list of empty months. */}
+      {d.months.slice(d.months.findIndex((m) => m.visits > 0)).toReversed().map((m) => (
         <li key={m.month}>
           <span>{name.format(new Date(`${m.month}-15T12:00:00Z`))}</span>
           <strong>{number(m.visits)}</strong>

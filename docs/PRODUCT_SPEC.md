@@ -24,7 +24,10 @@ permission. Every message needs consent and an owner's approval.
 | E | Overview | What to do now, visits and returning customers against the previous 30 days, visits per week |
 | F | Campaigns | Audience, four languages, live preview, schedule, approval, cancellation, simulated delivery, retry |
 | G | Consent | Per channel and purpose, with evidence; offers by email confirmed by the customer; unsubscribe page; suppression list; quiet hours; frequency limit |
-| H | Care | Before and after a visit, thank-you, rebooking reminder, feedback request. All off until an owner enables them |
+| H | Care | Before and after a visit, thank-you, rebooking reminder, come-back message, birthday, feedback request. All off until an owner enables them |
+| – | Loyalty and referral | Points per completed visit, rewards given at the desk, corrections with a reason, a personal card page, points for inviting someone new |
+| – | Reports | Visits per month, return after the first visit, by service and team member; a random comparison group per campaign |
+| – | Several businesses | One list with the main figures, adding a business; data stays separate |
 | I | QR | Permanent address, business information, booking link, check-in confirmed by the team, opt-out |
 | J | Sync | Standalone, CSV, or the ABOOKBEAUTY **demo** adapter; history, errors and data age |
 

@@ -14,6 +14,11 @@ chỉ chứa dữ liệu giả. Chưa có production, chưa gửi email thật, 
 | Email | Có bộ kết nối Brevo, mặc định là mô phỏng. Email tài khoản tách riêng với chiến dịch |
 | Ngôn ngữ | Hết lẫn ngôn ngữ, đổi ngôn ngữ ngay trên mọi trang, đã soát toàn bộ câu chữ (chưa phải người bản ngữ) |
 | Trang tổng quan | So sánh với kỳ trước, khách theo tình trạng, lượt ghé theo tuần; menu điện thoại gọn hơn |
+| Tích điểm và giới thiệu bạn | Điểm theo lượt ghé, đổi quà tại quầy, thẻ tích điểm riêng cho khách, liên kết giới thiệu qua trang QR |
+| Tin tự động mới | Mời khách lâu chưa quay lại, chúc mừng sinh nhật |
+| Báo cáo và nhóm so sánh | Lượt ghé theo tháng, tỷ lệ quay lại theo dịch vụ và nhân viên; chiến dịch có nhóm ngẫu nhiên không nhận tin để so sánh |
+| Nhiều doanh nghiệp | Xem chung một trang, tự thêm doanh nghiệp, dữ liệu tách riêng |
+| Góp ý và đánh giá | Giao người phụ trách, ghi chú; mọi khách đều thấy liên kết đánh giá như nhau |
 | Tác vụ nền | Có giới hạn theo gói Cloudflare, tự tiếp tục khi dở dang, chia lượt công bằng giữa các doanh nghiệp |
 | Môi trường TEST | Đã cấu hình `revinzo-test` và `revinzo-test-db`, có mã truy cập cho người thử nghiệm và bước kiểm tra trước khi triển khai |
 
@@ -22,8 +27,8 @@ chỉ chứa dữ liệu giả. Chưa có production, chưa gửi email thật, 
 | Kiểm tra | Kết quả |
 | --- | --- |
 | Typecheck, lint | Không lỗi |
-| Unit và integration | 213/213 đạt |
-| Trình duyệt (máy tính và điện thoại, bốn ngôn ngữ) | 33/33 đạt |
+| Unit và integration | 247/247 đạt |
+| Trình duyệt (máy tính và điện thoại, bốn ngôn ngữ) | 36/36 đạt |
 | Build, dry-run cho TEST | Đạt |
 | `npm audit` | 0 lỗ hổng đã biết |
 
@@ -52,7 +57,7 @@ Việc rà soát do chính bên phát triển (một AI) thực hiện. **Đây 
 - Bản TEST mới được thử bởi một người với ít dữ liệu. Bộ kết nối Brevo chưa từng gọi đến Brevo thật.
 - Nhiều yêu cầu giả từ nhiều mạng có thể dùng hết hạn mức email trong ngày. Cần chặn thêm ở Cloudflare trước khi mở đăng ký công khai.
 - Bản dịch tiếng Việt, Hà Lan và Slovakia chưa được người bản ngữ kiểm tra.
-- 11 trong 22 mô-đun chưa được xây dựng.
+- 8 trong 22 mô-đun chưa được xây dựng.
 
 ## Cần bạn thực hiện
 
