@@ -1,7 +1,7 @@
 # Báo cáo REVINZO V1.1 — 29/12/2026
 
-V1.1 đã xây dựng và kiểm thử xong trên máy cục bộ. **Cơ sở dữ liệu TEST đã được tạo (trống), nhưng Worker chưa được triển khai vì tài khoản còn ở gói Free; chưa gửi email thật, chưa merge vào `main`.** ABOOKBEAUTY và
-Smart Publish không bị động đến.
+V1.1 đã xây dựng và kiểm thử xong. **Bản demo TEST đang chạy trên Cloudflare Free:** <https://revinzo-test.revinzo.workers.dev>, có mã truy cập và
+chỉ chứa dữ liệu giả. Chưa có production, chưa gửi email thật, chưa merge vào `main`. ABOOKBEAUTY và Smart Publish không bị động đến.
 
 ## Đã hoàn thành
 
@@ -21,17 +21,18 @@ Smart Publish không bị động đến.
 | --- | --- |
 | Typecheck, lint | Không lỗi |
 | Unit và integration | 211/211 đạt |
-| Trình duyệt (máy tính và điện thoại, bốn ngôn ngữ) | 29/29 đạt |
+| Trình duyệt (máy tính và điện thoại, bốn ngôn ngữ) | 30/30 đạt |
 | Build, dry-run cho TEST | Đạt |
 | `npm audit` | 0 lỗ hổng đã biết |
 
 ## Cloudflare Free có đủ không?
 
-**Không đủ tin cậy cho đăng nhập.** Gói Free cho 10 ms CPU mỗi yêu cầu. Trên máy phát triển, riêng việc băm mật khẩu mất khoảng 168 ms, tức gấp khoảng
-17 lần. Mức an toàn của mật khẩu được giữ nguyên. Tác vụ gửi tin nền thì vừa: khoảng 4 ms cho 10 tin.
+**Đủ cho demo với vài người thử, chưa đủ tin cậy cho sử dụng thật.** Gói Free cho 10 ms CPU mỗi yêu cầu, còn băm mật khẩu cần khoảng 168 ms. Đo trên
+bản thật: đăng nhập cách nhau 5 giây đạt 14/14, đăng nhập dồn dập đạt 16/18. Khi bị Cloudflare chặn, ứng dụng báo máy chủ đang quá tải và
+mời thử lại sau một phút. Mức an toàn của mật khẩu được giữ nguyên.
 
-Khuyến nghị: dùng Workers Paid (từ 5 USD/tháng) trước khi có người phụ thuộc vào bản TEST. Chủ dự án đã chọn gói này cho TEST ngày 29/12/2026, nhưng **chưa được bật**. Số liệu đầy đủ:
-[CLOUDFLARE_LIMITS.md](CLOUDFLARE_LIMITS.md).
+Khi cần nâng lên Workers Paid (từ 5 USD/tháng): bật gói, đổi hai dòng cấu hình, triển khai lại. Không phải xây lại, không mất dữ liệu. Số
+liệu đầy đủ: [CLOUDFLARE_LIMITS.md](CLOUDFLARE_LIMITS.md).
 
 ## Lỗi bảo mật đã sửa
 
@@ -46,15 +47,15 @@ Việc rà soát do chính bên phát triển (một AI) thực hiện. **Đây 
 
 ## Còn hạn chế
 
-- Chưa có gì chạy trên Cloudflare thật, và bộ kết nối Brevo chưa từng gọi đến Brevo thật.
+- Bản TEST mới được thử bởi một người với ít dữ liệu. Bộ kết nối Brevo chưa từng gọi đến Brevo thật.
 - Nhiều yêu cầu giả từ nhiều mạng có thể dùng hết hạn mức email trong ngày. Cần chặn thêm ở Cloudflare trước khi mở đăng ký công khai.
 - Bản dịch tiếng Việt, Hà Lan và Slovakia chưa được người bản ngữ kiểm tra.
 - 11 trong 22 mô-đun chưa được xây dựng.
 
 ## Cần bạn thực hiện
 
-1. Đã xong: tài khoản Cloudflare riêng và API token (hết hạn 05/01/2027).
-2. **Tự bật Workers Paid** trong tài khoản `REVINZO-TEST`.
+1. **Tự đặt `TEST_ACCESS_CODE`** (ít nhất 16 ký tự) trong Cloudflare: Worker `revinzo-test` → Settings → Variables and Secrets.
+2. Gia hạn API token trước 05/01/2027 nếu còn cần triển khai. Bản demo đang chạy không cần token.
 3. Sau này: tài khoản Brevo và địa chỉ người gửi đã xác minh.
 4. Xem Pull Request.
 

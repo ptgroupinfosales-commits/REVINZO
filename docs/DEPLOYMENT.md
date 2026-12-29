@@ -1,17 +1,20 @@
 # Deployment
 
-**No Worker is deployed.** State of TEST on 29 December 2026, in the separate account `REVINZO-TEST`:
+**TEST runs on the Cloudflare Free plan as a demo since 29 December 2026:** <https://revinzo-test.revinzo.workers.dev>, in the separate account
+`REVINZO-TEST`. Database `revinzo-test-db` (Western Europe), migrations 0001 to 0007, invented demo data. PRODUCTION does not exist.
 
-| Step | State |
-| --- | --- |
-| Account holds nothing but REVINZO, token works (ends 5 January 2027) | Checked |
-| Address `https://revinzo-test.revinzo.workers.dev` | Name reserved |
-| Database `revinzo-test-db`, Western Europe | Created, migrations 0001 to 0007 applied, no data |
-| Workers Paid | **Not active.** Cloudflare refused the deployment with code 100328 |
-| Worker `revinzo-test`, its secrets | Not created |
+**The owner still has to choose `TEST_ACCESS_CODE`.** The first value was random and was not kept. In the Cloudflare dashboard: Worker
+`revinzo-test`, *Settings*, *Variables and Secrets*, edit `TEST_ACCESS_CODE`, at least 16 characters.
 
-`limits.cpu_ms` in `env.test` makes sure of this: Cloudflare accepts it on a paid plan only, so TEST cannot go live where signing in would
-fail.
+## Moving to Workers Paid
+
+No rebuild, no new database, no lost data.
+
+1. The owner switches on Workers Paid in the Cloudflare dashboard.
+2. In `wrangler.jsonc` under `env.test`: `WORKER_PLAN` to `paid`, and use the line `"limits": { "cpu_ms": 5000 }`.
+3. Deploy again. The check refuses one of these settings without the other, and Cloudflare refuses the limit on the Free plan.
+
+To go back, undo step 2 and deploy.
 
 | | Local | TEST | PRODUCTION |
 | --- | --- | --- | --- |
@@ -28,8 +31,8 @@ fail.
 1. A **separate Cloudflare account** for REVINZO. A token covers a whole account, so ABOOKBEAUTY and Smart Publish must not be in it.
    Open *Workers & Pages* once and choose the `workers.dev` name of the account.
 2. An API token with only **Workers Scripts: Edit** and **D1: Edit**, limited to this account, with an end date.
-3. **Workers Paid**, chosen by the owner for TEST on 29 December 2026 and switched on by the owner in the Cloudflare dashboard. On the Free
-   plan signing in is not reliable; see [CLOUDFLARE_LIMITS.md](CLOUDFLARE_LIMITS.md).
+3. Optional: **Workers Paid**, switched on by the owner only. On the Free plan a sign-in fails now and then; see
+   [CLOUDFLARE_LIMITS.md](CLOUDFLARE_LIMITS.md).
 
 ### Values, and where they belong
 
@@ -49,7 +52,7 @@ npx wrangler d1 create revinzo-test-db
 ```
 
 Done on 29 December 2026: the database id and the address (`PUBLIC_ORIGIN`) are in `wrangler.jsonc` under `env.test`. `WORKER_PLAN`
-is `paid`; set it to `free` if the plan is not active. Then check. This only reads, and stops when the account holds anything other than REVINZO:
+is `free`. Then check. This only reads, and stops when the account holds anything other than REVINZO:
 
 ```bash
 npm run test-env:check
@@ -100,7 +103,12 @@ npx wrangler d1 execute DB --env test --remote --command "UPDATE users SET is_pl
 Then check `/api/health`, sign out and in, a simulated campaign, unsubscribing, and stopping and resuming. In the Cloudflare dashboard, look
 at the processor time of signing in and of the schedule. A new `TEST_ACCESS_CODE` ends the access of all testers at once.
 
-The demo script refuses remote databases on purpose. Enter invented data by hand or import an invented CSV file.
+A new schedule can take 15 minutes to start; the first one took 11. To add the invented demo data to TEST once (no administrator account,
+and never to production):
+
+```bash
+npm run test-env:seed
+```
 
 ## Brevo, only after approval
 

@@ -44,7 +44,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   }
   const data = (await res.json().catch(() => null)) as { error?: { code: string; details?: unknown } } | null
   if (!res.ok) {
-    const failure = new ApiFailure(res.status, data?.error?.code ?? 'internal_error', data?.error?.details)
+    // No answer of our own: Cloudflare stopped the request, for example because the plan's processor time was used up.
+    const failure = new ApiFailure(res.status, data?.error?.code ?? (res.status === 503 || res.status === 429 ? 'server_busy' : 'internal_error'), data?.error?.details)
     if (failure.code === 'not_signed_in') onSignedOut()
     if (failure.code === 'test_access_required') onTestAccess()
     throw failure

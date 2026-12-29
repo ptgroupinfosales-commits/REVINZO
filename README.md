@@ -3,7 +3,7 @@
 **Keep Customers. Grow Smarter.** — a multilingual retention platform for salons, nail studios, spas, barbershops,
 restaurants, shops and other local businesses.
 
-> **Status: V1.1, local only.** Nothing is deployed. All messages and account emails are **simulated**. Sending real account email through
+> **Status: V1.1, demo only.** TEST runs on Cloudflare Free behind an access code, with invented data. PRODUCTION does not exist. All messages and account emails are **simulated**. Sending real account email through
 > Brevo is prepared but switched off. The ABOOKBEAUTY connection is a **demo adapter with invented data**.
 
 ## What works

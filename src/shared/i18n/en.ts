@@ -182,6 +182,7 @@ export const en = {
   'field.unknown_staff': 'Staff member not in your list.',
   // error
   'error.generic': 'Something went wrong. Please try again.',
+  'error.server_busy': 'The server is busy. Wait a minute and try again.',
   'error.offline': 'No connection to the server.',
   'error.not_found': 'Not found.',
   'error.validation_failed': 'Please check the fields.',

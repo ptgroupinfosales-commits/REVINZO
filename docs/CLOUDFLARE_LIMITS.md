@@ -35,17 +35,32 @@ Processor time of our own code on the development machine (2.1 GHz Xeon), databa
 | Job with nothing to do | below 0.1 ms | below 0.1 ms |
 | Job that sends 10 messages (Free limits) | 4.2 ms | not measured |
 
+## Measured on hosted TEST, Free plan
+
+29 December 2026, invented data (60 customers), called from the United States with the database in Western Europe. Small samples from one
+day: Cloudflare gives no promise about them.
+
+| What | Result |
+| --- | --- |
+| Sign-ins in quick succession, about one per second | 16 of 18 worked, 2 were stopped by Cloudflare (503) |
+| Sign-ins every 5 seconds | 14 of 14 worked |
+| All requests in the first ten minutes or so, from Cloudflare's own figures | 875, of which 2 stopped for using too many resources |
+| Processor time of successful requests | half below 0.3 ms, highest 1 % around 174 ms |
+| Overview, recommendations, customers, preview | 68 of 68 worked, median answer 0.6 to 0.7 seconds |
+| Simulated campaign | 7 of 7 recorded by the schedule |
+
+Cloudflare thus tolerates single overruns, but stops them when they come close together. The app then says that the server is busy.
+
 ## What this means
 
 1. **The Free plan cannot be relied on for signing in, signing up or resetting a password.** The password hash (scrypt, N 16384, r 8, p 5)
-   takes about 168 ms, some 17 times the limit. Cloudflare tolerates rare overruns, so an attempt may succeed, but it can also end in error
-   1102. Weaker hashing was not considered acceptable. The built-in alternative, PBKDF2, is limited by Cloudflare to 100,000
+   takes about 168 ms, some 17 times the limit. Most attempts succeed at a calm pace, but any of them can end in an error. Weaker hashing was not considered acceptable. The built-in alternative, PBKDF2, is limited by Cloudflare to 100,000
    rounds, which is below current advice.
 2. The background job fits the Free plan with the limits below.
 3. The overview, recommendations and campaign preview reach 10 ms at roughly 500 customers.
 
-**Recommendation:** Workers Paid before anyone depends on TEST. The owner chose it for TEST on 29 December 2026 and switches it on in
-the Cloudflare dashboard. It is not active yet.
+**Recommendation:** Free is enough for a demo with a few testers. Workers Paid before anyone depends on it. The owner decided on 29 December 2026
+to stay on Free for now.
 
 ## Our own limits
 

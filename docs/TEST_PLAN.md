@@ -68,7 +68,7 @@ Files are in `test/integration` unless they start with `e2e` or `test/unit`.
 | --- | --- |
 | Types and lint | No errors, no warnings |
 | Unit and integration | 211 of 211 passed |
-| End to end | 29 of 29 passed |
+| End to end | 30 of 30 passed |
 | Build, dry-run for TEST | Passed |
 | `npm audit` | 0 known vulnerabilities |
 
@@ -78,5 +78,5 @@ well. One was a mistake in the test. No test was removed or weakened to pass.
 
 ## Not covered
 
-Safari and Firefox · screen readers and other assistive technology · many users at the same time · a hosted Cloudflare
-environment · Brevo and other real providers · the schedule firing by itself (the job it runs is tested).
+Safari and Firefox · screen readers and other assistive technology · many users at the same time on hosted
+Cloudflare · Brevo and other real providers. The hosted TEST and its schedule were checked by hand; see CLOUDFLARE_LIMITS.

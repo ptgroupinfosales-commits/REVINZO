@@ -11,6 +11,7 @@
 
 ## Behaviour to know
 
+- In TEST the customer pages (QR, unsubscribe, preferences) also need the access code. Outside TEST they do not.
 - Merging customers cannot be undone. Two profiles that both come from the booking system cannot be merged here.
 - When merged profiles have different contact details, only those of the kept profile remain.
 - A platform administrator who loses the phone and the recovery codes needs another administrator, or help by hand in the database.
@@ -25,16 +26,17 @@
 ## Scale
 
 - Return status is computed when it is read. With 10,000 customers and 80,000 visits the
-  slowest pages took about 0.4 seconds locally; hosted times are not known. Store it when that becomes too slow.
+  slowest pages took about 0.4 seconds locally; hosted times for that size are not known. Store it when that becomes too slow.
 - With paid limits the schedule sends about 240 messages per minute for all businesses together. More needs a queue. With Free limits it is 10 per minute
   and 2,000 per day.
 - On the Free plan customers without visits are deleted automatically at most 10 at a time, every 6 hours.
-- **Cloudflare Free is too small for signing in:** the password hash needs about 17 times the allowed processor time. See CLOUDFLARE_LIMITS.
+- **On Cloudflare Free a sign-in, sign-up or password reset fails now and then**, above all when several people do it at once: the password hash
+  needs about 17 times the allowed processor time. Wait a minute and try again. See CLOUDFLARE_LIMITS.
 
 ## Not verified
 
 - Vietnamese, Dutch and Slovak texts were written by an AI and have not been checked by native speakers.
-- The app has not run on hosted Cloudflare; only the TEST database exists there. All measurements come from a development machine.
+- Hosted Cloudflare was tried with one tester, few requests and 60 customers, not with many users or large businesses.
 - Accessibility was built in (labels, keyboard, contrast) and is checked automatically with axe, but not tested with assistive technology.
 
 ## Project

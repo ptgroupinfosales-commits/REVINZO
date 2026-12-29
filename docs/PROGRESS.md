@@ -9,8 +9,8 @@
 | 2026-12-28 | V1.1 code: email confirmation, password reset, double opt-in, Brevo adapter (simulated), limits per Cloudflare plan, TEST access code | Done, local only |
 | 2026-12-29 | V1.1 documentation and Vietnamese report | Done |
 | 2026-12-29 | TEST database on Cloudflare, address, configuration | Done |
-| – | TEST Worker | Waiting for Workers Paid |
+| 2026-12-29 | TEST demo on the Cloudflare Free plan, checked on the hosted address | Done |
 | – | Review of the pull request by the owner | Waiting |
 
-**V1.1: built and tested, local only.** Test results are in TEST_PLAN, open points in KNOWN_ISSUES. To continue, start with
+**V1.1: built and tested, running as TEST with invented data.** Test results are in TEST_PLAN, open points in KNOWN_ISSUES. To continue, start with
 [RESUME.md](RESUME.md).

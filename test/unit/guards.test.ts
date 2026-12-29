@@ -58,6 +58,9 @@ describe('the check before a TEST deployment', () => {
     expect(configProblems(config('revinzo-test', 'REPLACE_WITH_ID'), production)).toHaveLength(1)
     expect(configProblems(config('revinzo-test', id), config('revinzo', id))).toHaveLength(1)
     expect(configProblems(config('revinzo-test', id, { BREVO_API_KEY: 'x' }), production).join()).toContain('BREVO_API_KEY')
+    expect(configProblems(config('revinzo-test', id, { WORKER_PLAN: 'paid' }), production)).toHaveLength(1)
+    expect(configProblems({ ...config('revinzo-test', id, { WORKER_PLAN: 'paid' }), limits: { cpu_ms: 5000 } }, production)).toEqual([])
+    expect(configProblems(config('revinzo-test', id, { EMAIL_LIVE: 'true' }), production)).toHaveLength(1)
     expect(configProblems(config('something-else', id), production).length).toBeGreaterThan(0)
   })
   it('notices an account that is shared with another product', () => {

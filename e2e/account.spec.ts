@@ -27,6 +27,15 @@ test('set a new password with the link from the email', async ({ page, browser }
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
 })
 
+test('says so when Cloudflare stops a request', async ({ page }) => {
+  await page.route('**/api/auth/login', (route) => route.fulfill({ status: 503, contentType: 'text/html', body: '<!DOCTYPE html>error 1102' }))
+  await page.goto('/login')
+  await page.getByLabel('Email').fill('a@example.com')
+  await page.getByLabel('Password').fill(PASSWORD)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByText('The server is busy.')).toBeVisible()
+})
+
 test('an invited person confirms the address', async ({ page, browser }) => {
   await newBusiness(page)
   const email = `second-${unique()}@example.com`

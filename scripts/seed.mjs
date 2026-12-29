@@ -1,4 +1,4 @@
-// Fills the LOCAL database with invented people and visits. Nothing here is real customer data:
+// Fills the LOCAL database, or with --test the TEST database, with invented people and visits. Nothing here is real customer data:
 // emails use the reserved example.com domain and phone numbers use the UK ranges reserved for drama use.
 import { execFileSync } from 'node:child_process'
 import { randomBytes, randomUUID, scryptSync } from 'node:crypto'
@@ -7,10 +7,20 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DEFAULT_CARE } from '../src/shared/presets.ts'
 
-const extra = process.argv.slice(2) // e.g. --persist-to <dir>
-if (extra.some((a) => a === '--remote' || a.startsWith('--env'))) {
-  console.error('The demo data is for the local database only.')
+const toTest = process.argv.includes('--test')
+const extra = process.argv.slice(2).filter((a) => a !== '--test') // e.g. --persist-to <dir>
+if (extra.some((a) => a === '--remote' || a.startsWith('--env') || a === '-e') || (toTest && extra.length)) {
+  console.error('The demo data is for the local database, or with --test for the TEST database. Never for production.')
   process.exit(1)
+}
+const target = toTest ? ['--env', 'test', '--remote'] : ['--local']
+const d1 = (args, stdio) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'DB', ...target, '--yes', ...args, ...extra], { stdio, env: { ...process.env, CI: '1' } })
+if (toTest) {
+  const [{ results }] = JSON.parse(d1(['--json', '--command', "SELECT COUNT(*) AS n FROM users WHERE email IN ('owner@example.com', 'manager@example.com', 'staff@example.com', 'nails@example.com')"], ['ignore', 'pipe', 'inherit']))
+  if (results[0].n > 0) {
+    console.error('TEST already has the demo data. Nothing was changed.')
+    process.exit(1)
+  }
 }
 
 const PASSWORD = 'demo-password-2026'
@@ -102,12 +112,13 @@ member(studio, user('staff@example.com', 'Sam Demo'), 'staff')
 const nails = business({ name: 'Nails Demo', type: 'nails', language: 'vi', customers: 24, services: [['Gel manicure', 21], ['Pedicure', 35]], staff: ['Lan', 'Hoa'] })
 member(nails, user('nails@example.com', 'Lan Demo'), 'owner')
 member(nails, owner, 'manager')
-user('admin@example.com', 'PT-GROUP Demo Admin', 1)
+// The password is public. In TEST the access code keeps strangers out, but an administrator account would still be too much.
+if (!toTest) user('admin@example.com', 'PT-GROUP Demo Admin', 1)
 
 const dir = mkdtempSync(path.join(tmpdir(), 'revinzo-seed-'))
 try {
   writeFileSync(path.join(dir, 'seed.sql'), sql.join('\n'))
-  execFileSync('npx', ['wrangler', 'd1', 'execute', 'DB', '--local', '--yes', '--file', path.join(dir, 'seed.sql'), ...extra], { stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, CI: '1' } })
+  d1(['--file', path.join(dir, 'seed.sql')], ['ignore', 'ignore', 'inherit'])
 } catch {
   console.error('\nSeeding failed. If the demo data already exists, run: npm run db:reset && npm run db:seed')
   process.exit(1)
@@ -118,5 +129,4 @@ console.log(`Demo data added (invented people only). Password for every account:
   owner@example.com    owner of Studio Demo, manager of Nails Demo
   manager@example.com  manager of Studio Demo
   staff@example.com    staff of Studio Demo
-  nails@example.com    owner of Nails Demo
-  admin@example.com    platform administrator (asks you to set up two-step sign-in first)`)
+  nails@example.com    owner of Nails Demo${toTest ? '' : '\n  admin@example.com    platform administrator (asks you to set up two-step sign-in first)'}`)

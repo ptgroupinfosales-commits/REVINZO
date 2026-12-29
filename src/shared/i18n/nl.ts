@@ -183,6 +183,7 @@ export const nl: Dictionary = {
   'field.unknown_staff': 'Medewerker staat niet in je lijst.',
   // error
   'error.generic': 'Er ging iets mis. Probeer het opnieuw.',
+  'error.server_busy': 'De server is druk. Wacht een minuut en probeer het opnieuw.',
   'error.offline': 'Geen verbinding met de server.',
   'error.not_found': 'Niet gevonden.',
   'error.validation_failed': 'Controleer de velden.',

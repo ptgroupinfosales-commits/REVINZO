@@ -183,6 +183,7 @@ export const vi: Dictionary = {
   'field.unknown_staff': 'Nhân viên không có trong danh sách.',
   // error
   'error.generic': 'Đã xảy ra lỗi. Vui lòng thử lại.',
+  'error.server_busy': 'Máy chủ đang quá tải. Hãy đợi một phút rồi thử lại.',
   'error.offline': 'Không kết nối được máy chủ.',
   'error.not_found': 'Không tìm thấy.',
   'error.validation_failed': 'Vui lòng kiểm tra các ô nhập.',

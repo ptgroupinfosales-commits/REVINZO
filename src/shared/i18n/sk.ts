@@ -183,6 +183,7 @@ export const sk: Dictionary = {
   'field.unknown_staff': 'Pracovník nie je vo vašom zozname.',
   // error
   'error.generic': 'Niečo sa pokazilo. Skúste to znova.',
+  'error.server_busy': 'Server je preťažený. Počkajte minútu a skúste to znova.',
   'error.offline': 'Bez spojenia so serverom.',
   'error.not_found': 'Nenájdené.',
   'error.validation_failed': 'Skontrolujte polia.',
