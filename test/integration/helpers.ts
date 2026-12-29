@@ -233,3 +233,30 @@ export async function createAdmin(): Promise<Client> {
   await env.DB.prepare('UPDATE users SET is_platform_admin = 1 WHERE email = ?').bind(await emailOf(b.owner)).run()
   return b.owner
 }
+
+/** The same database, counting the rows that Cloudflare would charge for. */
+export function countedDb(db: D1Database) {
+  const total = { read: 0, written: 0, statements: 0 }
+  const count = <T extends D1Result>(r: T): T => {
+    total.read += r.meta.rows_read ?? 0
+    total.written += r.meta.rows_written ?? 0
+    total.statements++
+    return r
+  }
+  const inner = new WeakMap<object, D1PreparedStatement>()
+  const wrap = (s: D1PreparedStatement): D1PreparedStatement => {
+    const w = {
+      bind: (...values: unknown[]) => wrap(s.bind(...values)),
+      all: async () => count(await s.all()),
+      run: async () => count(await s.run()),
+      first: async (column?: string) => {
+        const row = count(await s.all<Record<string, unknown>>()).results[0]
+        return row === undefined ? null : column ? row[column] : row
+      },
+    } as unknown as D1PreparedStatement
+    inner.set(w, s)
+    return w
+  }
+  const counted = { prepare: (sql: string) => wrap(db.prepare(sql)), batch: async (list: D1PreparedStatement[]) => (await db.batch(list.map((s) => inner.get(s)!))).map(count) } as unknown as D1Database
+  return { db: counted, total }
+}

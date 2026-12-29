@@ -165,7 +165,7 @@ auth.get('/businesses', requireUser, async (c) => {
   const ago = (days: number) => new Date(now - days * DAY_MS).toISOString()
   const { results } = await c.env.DB.prepare(
     `SELECT t.id, t.name, m.role, t.status, CASE WHEN m.role <> 'staff' AND t.status = 'active' AND (?5 = 1 OR COALESCE(json_extract(t.settings, '$.security.requireTwoStep'), 0) = 0) THEN json_object(
-         'customers', (SELECT COUNT(*) FROM customers x WHERE x.tenant_id = t.id),
+         'customers', (SELECT x.customers FROM data_versions x WHERE x.tenant_id = t.id),
          'visits', (SELECT COUNT(*) FROM appointments a WHERE a.tenant_id = t.id AND a.status = 'completed' AND a.start_at > ?2 AND a.start_at <= ?4),
          'visitsPrevious', (SELECT COUNT(*) FROM appointments a WHERE a.tenant_id = t.id AND a.status = 'completed' AND a.start_at > ?3 AND a.start_at <= ?2),
          'approvals', (SELECT COUNT(*) FROM campaigns k WHERE k.tenant_id = t.id AND k.status = 'pending_approval'),

@@ -74,6 +74,7 @@ export interface CustomerDetail {
 }
 export interface Overview {
   periodDays: number
+  generatedAt: string
   freshness: Freshness
   totalCustomers: number
   newCustomers: number
@@ -95,6 +96,7 @@ export interface Overview {
 export interface Recommendations {
   freshness: Freshness
   actionable: boolean
+  countedAt: string
   total: number
   items: {
     customer: { id: string; firstName: string; lastName: string }
@@ -227,6 +229,7 @@ export interface ReportGroup {
   returned: number
 }
 export interface Reports {
+  countedAt: string
   returnDays: number
   messageDays: number
   months: { month: string; visits: number; customers: number; newCustomers: number }[]

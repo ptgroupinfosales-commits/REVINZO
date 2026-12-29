@@ -65,7 +65,7 @@ customers.get('/', allow('customers.read'), async (c) => {
   }
   const [rows, total, tags] = await c.env.DB.batch([
     c.env.DB.prepare(`SELECT c.id FROM customers c WHERE ${where} ${order} LIMIT ?3 OFFSET ?4`).bind(t.id, tag, PAGE_SIZE, from),
-    c.env.DB.prepare(`SELECT COUNT(*) AS n FROM customers c WHERE ${where}`).bind(t.id, tag),
+    tag ? c.env.DB.prepare(`SELECT COUNT(*) AS n FROM customers c WHERE ${where}`).bind(t.id, tag) : c.env.DB.prepare('SELECT customers AS n FROM data_versions WHERE tenant_id = ?').bind(t.id),
     tagList,
   ])
   return answer(await load((rows!.results as { id: string }[]).map((r) => r.id)), (total!.results[0] as { n: number }).n, tags!)

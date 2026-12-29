@@ -974,6 +974,7 @@ export const nl: Dictionary = {
   'start.why.care': 'Een bedankje of herinnering gaat dan vanzelf de deur uit.',
   'start.why.loyalty': 'Punten geven klanten een reden om terug te komen.',
   'start.why.campaign': 'Je ziet de lijst met ontvangers voordat er iets wordt verstuurd.',
+  'common.countedAt': 'Geteld op {date}.',
   'platform.paused': 'Verzenden gestopt',
   'platform.suspend': 'Blokkeren',
   'platform.activate': 'Weer activeren',

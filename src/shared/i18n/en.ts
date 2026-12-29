@@ -973,6 +973,7 @@ export const en = {
   'start.why.care': 'A thank-you or a reminder then goes out without extra work.',
   'start.why.loyalty': 'Points give customers a reason to come back.',
   'start.why.campaign': 'You see the list of recipients before anything is sent.',
+  'common.countedAt': 'Counted {date}.',
   'platform.paused': 'Sending stopped',
   'platform.suspend': 'Suspend',
   'platform.activate': 'Reactivate',

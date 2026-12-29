@@ -44,17 +44,19 @@
 - Months in the reports follow the present clock of the business, so a visit around midnight can fall in the next month after a clock change.
 - New kinds of automatic messages are not added to existing businesses by themselves; choose them under Automatic messages.
 
+- An emergency stop lets at most 5 messages finish that were already on their way.
+- The overview, recommendations and reports show the time of the count. Above 5,000 customers they can be up to 5 minutes old (reports 30).
 - Customer and member limits are checked just before saving. Two people saving at the same moment can go over by one.
 - Messages of a month are counted from the day this version was installed.
 - Several people of one business share one simulation.
 
 ## Scale
 
-- Tested locally with 50,000 customers and 300,000 visits: every page works. Reports take about 2 seconds, the first loyalty count about 3, and
+- Tested locally with 50,000 customers and 300,000 visits: every page works. The first report takes about 2 seconds, the first loyalty count about 3, and
   the first page after a change to all visits about 2.6. Everything else stays below one second. Hosted times are not known.
-- Reports read all visits of the last year. On the Free plan the daily reading limit of D1 allows few such views for a large business; see
-  CLOUDFLARE_LIMITS.
-- With paid limits the schedule sends about 240 messages per minute for all businesses together. More needs a queue. With Free limits it is 10 per minute
+- The first report after a change reads all visits of the last year; the following ones are remembered. See CLOUDFLARE_LIMITS.
+- With paid limits the schedule sends at most 500 messages per minute for all businesses together (measured with the simulated provider; a real one is
+  slower). More needs a queue. With Free limits it is 10 per minute
   and 2,000 per day.
 - On the Free plan customers without visits are deleted automatically at most 10 at a time, every 6 hours.
 - **On Cloudflare Free a sign-in, sign-up or password reset fails now and then**, above all when several people do it at once: the password hash
@@ -63,6 +65,7 @@
 ## Not verified
 
 - Vietnamese, Dutch and Slovak texts were written by an AI and have not been checked by native speakers.
+- Tablets are checked with the screen size of an iPad in Chromium, not with Safari.
 - Hosted Cloudflare was tried with one tester, few requests and 60 customers, not with many users or large businesses.
 - Accessibility was built in (labels, keyboard, contrast) and is checked automatically with axe, but not tested with assistive technology.
 

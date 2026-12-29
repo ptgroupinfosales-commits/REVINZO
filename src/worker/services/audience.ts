@@ -20,7 +20,8 @@ export function matches(r: SegmentRules, index = 0): string {
   const value = (key: string) => `(?3 ->> '$[${index}].${key}')`
   const list = (key: string) => `(SELECT value FROM json_each(?3, '$[${index}].${key}'))`
   return [
-    'true',
+    // Uses the parameter even when a segment has no rules: SQLite refuses a value that nobody asks for.
+    '?3 IS NOT NULL',
     r.excludeBooked && `x.status NOT IN ('booked','unresolved')`,
     r.retention.length && `x.status IN ${list('retention')}`,
     r.languages.length && `x.language IN ${list('languages')}`,

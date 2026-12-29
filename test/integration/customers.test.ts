@@ -146,6 +146,17 @@ describe('CSV import', () => {
     expect((await b.owner.ok('GET', `/customers/${id}`)).appointments).toEqual([])
   })
 
+  it('counts exactly what an undone import had changed', async () => {
+    const b = await createBusiness()
+    const { email } = await createCustomer(b)
+    const file = (status: string) => ['appointment_id,customer_email,service,start,status', ...[1, 2, 3].map((n) => `v${n},${email},haircut,2026-01-1${n} 14:30,${status}`)].join('\n')
+    await commit(b, (await importCsv(b, file('completed'), 'appointments')).id)
+    const { id } = await importCsv(b, file('no_show'), 'appointments')
+    await b.owner.ok('POST', `/customers/imports/${id}/commit`, { duplicateStrategy: 'update' })
+    await b.owner.ok('GET', '/growth/overview')
+    expect(await b.owner.ok('POST', `/customers/imports/${id}/rollback`, {})).toEqual({ removed: 0, restored: 3, kept: 0 })
+  })
+
   it('exports customers with formulas defused', async () => {
     const b = await createBusiness()
     await createCustomer(b, { firstName: '=1+1', phone: '0612345678' })

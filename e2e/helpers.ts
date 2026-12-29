@@ -64,3 +64,10 @@ export async function signIn(page: Page, email: string) {
 
 export const noSidewaysScroll = async (page: Page) =>
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), page.url()).toBeLessThanOrEqual(0)
+
+/** In the sidebar of a wide screen; on a phone and an upright tablet it is on the account page. */
+export async function signOut(page: Page, label: string) {
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  if (page.viewportSize()!.width < 900) await page.goto('/settings/account')
+  await page.getByRole('button', { name: label }).filter({ visible: true }).first().click()
+}

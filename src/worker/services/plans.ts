@@ -20,11 +20,11 @@ export function toSubscription(row: Row | null | undefined): Subscription {
 }
 export const loadSubscription = async (env: Env, tenantId: string): Promise<Subscription> => toSubscription(await subscriptionStatement(env, tenantId).first<Row>())
 
-/** How many more customers fit. Counts no further than the limit. */
+/** How many more customers fit. Triggers keep the number. */
 export async function customersLeft(env: Env, tenantId: string): Promise<number> {
   const max = (await loadSubscription(env, tenantId)).plan.customers
   if (max === null) return Infinity
-  const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM (SELECT 1 FROM customers WHERE tenant_id = ? LIMIT ?)').bind(tenantId, max).first<number>('n')
+  const n = await env.DB.prepare('SELECT customers AS n FROM data_versions WHERE tenant_id = ?').bind(tenantId).first<number>('n')
   return Math.max(0, max - (n ?? 0))
 }
 /** Two requests at the same moment can go one over the limit. That is a matter of price, not of safety. */
@@ -61,7 +61,7 @@ export async function planView(env: Env, tenantId: string) {
   const [row, used] = (await env.DB.batch([
     subscriptionStatement(env, tenantId),
     env.DB.prepare(
-      `SELECT (SELECT COUNT(*) FROM customers WHERE tenant_id = ?1) AS customers, (SELECT COUNT(*) FROM memberships WHERE tenant_id = ?1) AS members,
+      `SELECT COALESCE((SELECT customers FROM data_versions WHERE tenant_id = ?1), 0) AS customers, (SELECT COUNT(*) FROM memberships WHERE tenant_id = ?1) AS members,
          COALESCE((SELECT messages FROM usage_months WHERE tenant_id = ?1 AND month = ?2), 0) AS messagesPerMonth`,
     ).bind(tenantId, monthOf(now)),
   ])) as [D1Result<Row>, D1Result<{ customers: number; members: number; messagesPerMonth: number }>]

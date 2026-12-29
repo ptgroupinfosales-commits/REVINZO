@@ -32,7 +32,7 @@ platform.get('/', async (c) => {
     ).bind(q, requests),
     c.env.DB.prepare(
       `SELECT t.id, t.name, t.business_type AS businessType, t.status, t.sending_paused AS sendingPaused, t.created_at AS createdAt, s.plan, s.valid_until AS validUntil, s.requested_plan AS requestedPlan,
-         (SELECT COUNT(*) FROM customers c WHERE c.tenant_id = t.id) AS customers, (SELECT COUNT(*) FROM memberships m WHERE m.tenant_id = t.id) AS members,
+         (SELECT v.customers FROM data_versions v WHERE v.tenant_id = t.id) AS customers, (SELECT COUNT(*) FROM memberships m WHERE m.tenant_id = t.id) AS members,
          COALESCE((SELECT messages FROM usage_months u WHERE u.tenant_id = t.id AND u.month = ?3), 0) AS messages
        FROM tenants t LEFT JOIN subscriptions s ON s.tenant_id = t.id WHERE ${where} ORDER BY s.requested_at IS NULL, s.requested_at, t.created_at DESC, t.id LIMIT ${PAGE} OFFSET ?4`,
     ).bind(q, requests, now.slice(0, 7), (page - 1) * PAGE),

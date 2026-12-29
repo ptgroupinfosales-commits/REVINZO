@@ -1,10 +1,10 @@
 # Deployment
 
 **TEST runs on the Cloudflare Free plan as a demo since 29 December 2026:** <https://revinzo-test.revinzo.workers.dev>, in the separate account
-`REVINZO-TEST`. Database `revinzo-test-db` (Western Europe), migrations 0001 to 0012, invented demo data. PRODUCTION does not exist.
+`REVINZO-TEST`. Database `revinzo-test-db` (Western Europe), migrations 0001 to 0013, invented demo data. PRODUCTION does not exist.
 
-**The owner still has to choose `TEST_ACCESS_CODE`.** The first value was random and was not kept. In the Cloudflare dashboard: Worker
-`revinzo-test`, *Settings*, *Variables and Secrets*, edit `TEST_ACCESS_CODE`, at least 16 characters.
+**The owner has set `TEST_ACCESS_CODE`.** To change it, open the Worker `revinzo-test` in the Cloudflare dashboard: *Settings*, *Variables and
+Secrets*, at least 16 characters.
 
 ## Moving to Workers Paid
 
@@ -133,7 +133,9 @@ own secret.
 
 ## Going back
 
-- **Code:** `npx wrangler rollback --env <env>`.
+- **Code:** `npx wrangler rollback --env <env>`. The version before migration 0013 also works with the database after it (tested locally).
 - **Database:** migrations only go forward. Note the time before each migration; D1 Time Travel can restore to that minute, and
   loses everything written after it.
+- **Copy:** `npx wrangler d1 export DB --env <env> --remote --output backup.sql`. It blocks the database while it runs and holds personal data:
+  keep it out of the repository.
 - **First, when messages are involved:** use the platform-wide stop.

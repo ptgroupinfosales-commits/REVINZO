@@ -6,7 +6,7 @@ import type { SegmentRules } from '../../shared/domain/segments'
 import type { MessageKey } from '../../shared/i18n'
 import { DEFAULT_CARE } from '../../shared/presets'
 import { GrowthTabs } from '../components/GrowthTabs'
-import { ChannelSelect, ContentEditor, Explanation, FreshnessNotice, RulesEditor } from '../components/shared'
+import { ChannelSelect, ContentEditor, Explanation, CountedAt, FreshnessNotice, RulesEditor } from '../components/shared'
 import { Badge, Button, ButtonLink, Card, Confirm, Empty, ErrorNotice, Load, Notice, PageHead, SelectField, TextArea, TextField } from '../components/ui'
 import { api } from '../lib/api'
 import { useAction, useApi } from '../lib/hooks'
@@ -65,6 +65,7 @@ export function GrowthPage() {
                   </ul>
                 </Card>
               )}
+              <CountedAt at={d.countedAt} />
             </div>
           )
         }}

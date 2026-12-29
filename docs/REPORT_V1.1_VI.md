@@ -23,6 +23,7 @@ chỉ chứa dữ liệu giả. Chưa có production, chưa gửi email thật, 
 | Gói dịch vụ | 4 gói đề xuất với giới hạn khách, thành viên, tin nhắn và tính năng. Chủ gửi yêu cầu, quản trị viên duyệt. Chưa có giá và thanh toán |
 | Quản trị nền tảng | Tìm doanh nghiệp, lọc yêu cầu, đặt gói và ngày hết hạn, nhật ký thao tác |
 | Mô phỏng | Thử 8 mô-đun chưa xây dựng với người không có thật, tách hẳn khỏi dữ liệu của bạn |
+| Đọc dữ liệu | Tổng quan và báo cáo ghi nhớ kết quả đến khi dữ liệu thay đổi: từ 14.006 còn 18 dòng, từ 80.016 còn 7 dòng (1.000 khách) |
 | Tốc độ | Đo với 1.000, 10.000 và 50.000 khách; trang tổng quan ở 10.000 khách nhanh hơn khoảng 4 lần |
 | Kết nối thật | Bộ kết nối Brevo và Twilio đã viết nhưng bị khóa trong mã nguồn, chưa từng gửi thật |
 | Tác vụ nền | Có giới hạn theo gói Cloudflare, tự tiếp tục khi dở dang, chia lượt công bằng giữa các doanh nghiệp |
@@ -33,10 +34,12 @@ chỉ chứa dữ liệu giả. Chưa có production, chưa gửi email thật, 
 | Kiểm tra | Kết quả |
 | --- | --- |
 | Typecheck, lint | Không lỗi |
-| Unit và integration | 285/285 đạt |
-| Trình duyệt (máy tính và điện thoại, bốn ngôn ngữ) | 40/40 đạt |
+| Unit và integration | 311/311 đạt |
+| Trình duyệt (máy tính, máy tính bảng, điện thoại, bốn ngôn ngữ) | 67/67 đạt |
 | Build, dry-run cho TEST | Đạt |
 | `npm audit` | 0 lỗ hổng đã biết |
+| Phục hồi | Làm hỏng cơ sở dữ liệu ở từng bước gửi: không gửi trùng. Khôi phục bản sao lưu cục bộ: 50 bảng giống hệt |
+| Quay lui | Mã nguồn cũ chạy được trên cơ sở dữ liệu mới |
 
 ## Cloudflare Free có đủ không?
 
@@ -62,13 +65,13 @@ Việc rà soát do chính bên phát triển (một AI) thực hiện. **Đây 
 
 - Bản TEST mới được thử bởi một người với ít dữ liệu. Bộ kết nối Brevo chưa từng gọi đến Brevo thật.
 - Nhiều yêu cầu giả từ nhiều mạng có thể dùng hết hạn mức email trong ngày. Cần chặn thêm ở Cloudflare trước khi mở đăng ký công khai.
-- Với khoảng 50.000 khách, gói Free chỉ đủ cho khoảng 100 lượt xem trang tổng quan mỗi ngày (ước tính).
+- Doanh nghiệp khoảng 50.000 khách có dữ liệu thay đổi liên tục vẫn cần Workers Paid (ước tính).
 - Bản dịch tiếng Việt, Hà Lan và Slovakia chưa được người bản ngữ kiểm tra.
 - 8 trong 22 mô-đun mới chỉ có mô phỏng. Chưa có giá và thanh toán.
 
 ## Cần bạn thực hiện
 
-1. Quyết định tên, giới hạn và giá của các gói dịch vụ.
+1. Xem [đề xuất giá và đại lý](COMMERCIAL_PLAN_VI.md) rồi quyết định.
 2. Gia hạn API token trước 05/01/2027 nếu còn cần triển khai. Bản demo đang chạy không cần token.
 3. Sau này: tài khoản Brevo và địa chỉ người gửi đã xác minh.
 4. Xem Pull Request.

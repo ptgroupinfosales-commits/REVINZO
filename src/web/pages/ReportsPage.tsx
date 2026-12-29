@@ -1,5 +1,6 @@
 import { LOCALES } from '../../shared/constants'
 import { GrowthTabs } from '../components/GrowthTabs'
+import { CountedAt } from '../components/shared'
 import { Card, Empty, Load, PageHead } from '../components/ui'
 import { useApi } from '../lib/hooks'
 import { useI18n } from '../lib/i18n'
@@ -51,6 +52,7 @@ export function ReportsPage() {
                 <Groups title={t('reports.services')} rows={d.services} days={d.returnDays} />
                 <Groups title={t('reports.staff')} rows={d.staff} days={d.returnDays} />
               </div>
+              <CountedAt at={d.countedAt} />
             </div>
           )
         }}

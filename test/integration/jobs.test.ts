@@ -46,7 +46,7 @@ describe('scheduled job', () => {
   it('stays within its query budget, serves everyone and finishes over several runs', async () => {
     const big = await createBusiness('Big')
     const small = await createBusiness('Small')
-    await fill(big, 400)
+    await fill(big, 800)
     await createCustomer(small)
     await approvedCampaign(big)
     await approvedCampaign(small)
@@ -54,9 +54,9 @@ describe('scheduled job', () => {
     const queries = [await tick(new Date(start))]
     // The small business does not wait for the big one.
     expect(await deliveries(small)).toBe(1)
-    expect(await deliveries(big)).toBeLessThan(400)
+    expect(await deliveries(big)).toBeLessThan(800)
     for (let i = 1; i < 4; i++) queries.push(await tick(new Date(start + i * 60_000)))
-    expect(await deliveries(big)).toBe(400)
+    expect(await deliveries(big)).toBe(800)
     expect(Math.max(...queries)).toBeLessThan(1000)
     expect(Math.max(...queries)).toBeGreaterThan(limitsOf(env).queries)
     expect((await big.owner.ok('GET', '/campaigns')).campaigns[0].status).toBe('completed')

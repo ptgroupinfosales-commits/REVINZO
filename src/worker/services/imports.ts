@@ -438,7 +438,7 @@ export async function rollbackImport(env: Env, tenant: Tenant, userId: string, i
               -- Imports from before birthdays existed do not know the old value.
               birthday = CASE WHEN json_type(p.d, '$.birthday') IS NULL THEN customers.birthday ELSE p.d ->> 'birthday' END, notes = p.d ->> 'notes', updated_at = p.d ->> 'updatedAt'
              FROM (SELECT entity_id, before_data AS d FROM import_rows WHERE tenant_id = ?1 AND import_id = ?2 AND applied = 'updated' AND before_data IS NOT NULL) p
-             WHERE customers.id = p.entity_id AND customers.tenant_id = ?1 AND ${untouched} AND ${open}`),
+             WHERE customers.id = p.entity_id AND customers.tenant_id = ?1 AND ${untouched} AND ${open} RETURNING id`),
         ]
       : [
           b(`DELETE FROM appointments WHERE tenant_id = ?1 AND id IN (${rows('created')}) AND ${untouched} AND ${open}
@@ -446,7 +446,7 @@ export async function rollbackImport(env: Env, tenant: Tenant, userId: string, i
              AND NOT EXISTS (SELECT 1 FROM feedback f WHERE f.tenant_id = ?1 AND f.appointment_id = appointments.id)`),
           b(`UPDATE appointments SET service_id = p.d ->> 'serviceId', staff_id = p.d ->> 'staffId', start_at = p.d ->> 'startAt', status = p.d ->> 'status', updated_at = p.d ->> 'updatedAt'
              FROM (SELECT entity_id, before_data AS d FROM import_rows WHERE tenant_id = ?1 AND import_id = ?2 AND applied = 'updated' AND before_data IS NOT NULL) p
-             WHERE appointments.id = p.entity_id AND appointments.tenant_id = ?1 AND ${untouched} AND ${open}`),
+             WHERE appointments.id = p.entity_id AND appointments.tenant_id = ?1 AND ${untouched} AND ${open} RETURNING id`),
         ]
   statements.push(
     b(`UPDATE imports SET status = 'rolled_back', rolled_back_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE tenant_id = ?1 AND id = ?2 AND status = 'committed'`),
@@ -457,7 +457,7 @@ export async function rollbackImport(env: Env, tenant: Tenant, userId: string, i
     .first<number>('n')
   const result = await env.DB.batch(statements)
   if (result.at(-1)!.meta.changes === 0) throw new ApiError(409, 'import_not_committed')
-  // meta.changes also counts cascaded deletes, so count what is left instead.
+  // meta.changes also counts what triggers and cascades change, so rows are counted instead.
   const left = await env.DB.prepare(
     `SELECT COUNT(*) AS n FROM import_rows r JOIN ${table} t ON t.id = r.entity_id AND t.tenant_id = r.tenant_id WHERE r.tenant_id = ? AND r.import_id = ? AND r.applied = 'created'`,
   )
@@ -467,7 +467,7 @@ export async function rollbackImport(env: Env, tenant: Tenant, userId: string, i
     .bind(tenant.id, id)
     .first<number>('n')
   const removed = (createdTotal ?? 0) - (left ?? 0)
-  const restored = result[1]!.meta.changes
+  const restored = result[1]!.results.length
   const summary = { removed, restored, kept: (total ?? 0) - removed - restored }
   await env.DB.batch([
     env.DB.prepare(`UPDATE imports SET counts = json_patch(counts, ?) WHERE tenant_id = ? AND id = ?`).bind(JSON.stringify(summary), tenant.id, id),

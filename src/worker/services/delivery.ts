@@ -215,54 +215,58 @@ async function finalCheck(env: Env, tenant: Tenant, m: MessageRow, data: Batch, 
   return { action: 'send', to: addressFor(m.channel, customer)!, message, unlessBooked: rules?.excludeBooked === true || returnStatus !== null }
 }
 
+type Ready = { m: MessageRow; decision: Extract<Decision, { action: 'send' }> }
+
 /**
  * Last gate, atomic in SQL: emergency stop, cancellation, address, booking, consent, suppression and frequency are
- * evaluated in the same statement that marks the message as dispatching. A change made after `finalCheck` still wins.
+ * evaluated in the same statement that marks the messages as dispatching. A change made after `finalCheck` still wins.
+ * The plus signs make SQLite find each message by its id instead of reading the whole queue.
+ * The messages must belong to different customers, because one statement does not see its own changes. Returns who may go.
  */
-async function passGate(env: Env, tenant: Tenant, m: MessageRow, lease: string, { to, message, unlessBooked }: Extract<Decision, { action: 'send' }>, provider: MessageProvider, now: Date): Promise<boolean> {
+async function passGate(env: Env, tenant: Tenant, group: Ready[], lease: string, provider: MessageProvider, now: Date): Promise<Set<string>> {
   const { marketingMax, marketingPeriodDays } = tenant.settings.messaging
-  const result = await env.DB.prepare(
+  const items = await Promise.all(
+    group.map(async ({ m, decision }) => ({ id: m.id, to: decision.to, hash: await addressHash(env, tenant.id, decision.to), subject: decision.message.subject, body: decision.message.body, unlessBooked: decision.unlessBooked ? 1 : 0 })),
+  )
+  const { results } = await env.DB.prepare(
     `UPDATE messages SET status = 'dispatching', attempts = attempts + 1, dispatched_at = ?1, updated_at = ?1,
-       lease_until = ?2, subject = ?3, body = ?4, provider = ?5, reason = NULL
-     WHERE id = ?6 AND tenant_id = ?7 AND status = 'leased' AND lease_token = ?8
+       lease_until = ?2, subject = g.subject, body = g.body, provider = ?3, reason = NULL
+     FROM (SELECT value ->> 'id' AS id, value ->> 'to' AS address, value ->> 'hash' AS address_hash, value ->> 'subject' AS subject, value ->> 'body' AS body, value ->> 'unlessBooked' AS unless_booked FROM json_each(?4)) g
+     WHERE messages.id = g.id AND +messages.tenant_id = ?5 AND +messages.status = 'leased' AND messages.lease_token = ?6
        AND EXISTS (SELECT 1 FROM platform_state WHERE id = 1 AND sending_paused = 0)
-       AND EXISTS (SELECT 1 FROM tenants t WHERE t.id = ?7 AND t.sending_paused = 0 AND t.status = 'active')
-       AND (campaign_id IS NULL OR EXISTS (SELECT 1 FROM campaigns c WHERE c.id = campaign_id AND c.tenant_id = ?7 AND c.status = 'sending'))
-       AND (care_rule_id IS NULL OR EXISTS (SELECT 1 FROM care_rules r WHERE r.id = care_rule_id AND r.tenant_id = ?7 AND r.enabled = 1))
-       AND EXISTS (SELECT 1 FROM customers u WHERE u.tenant_id = ?7 AND u.id = messages.customer_id
-             AND CASE messages.channel WHEN 'email' THEN u.email ELSE u.phone END = ?12)
-       AND (appointment_id IS NULL OR EXISTS (SELECT 1 FROM appointments a WHERE a.tenant_id = ?7 AND a.id = appointment_id
+       AND EXISTS (SELECT 1 FROM tenants t WHERE t.id = ?5 AND t.sending_paused = 0 AND t.status = 'active')
+       AND (messages.campaign_id IS NULL OR EXISTS (SELECT 1 FROM campaigns c WHERE c.id = messages.campaign_id AND c.tenant_id = ?5 AND c.status = 'sending'))
+       AND (messages.care_rule_id IS NULL OR EXISTS (SELECT 1 FROM care_rules r WHERE r.id = messages.care_rule_id AND r.tenant_id = ?5 AND r.enabled = 1))
+       AND EXISTS (SELECT 1 FROM customers u WHERE u.tenant_id = ?5 AND u.id = messages.customer_id
+             AND CASE messages.channel WHEN 'email' THEN u.email ELSE u.phone END = g.address)
+       AND (messages.appointment_id IS NULL OR EXISTS (SELECT 1 FROM appointments a WHERE a.tenant_id = ?5 AND a.id = messages.appointment_id
              AND a.customer_id = messages.customer_id AND a.status = CASE messages.kind WHEN 'pre_service' THEN 'booked' ELSE 'completed' END))
-       AND (?13 = 0 OR NOT EXISTS (SELECT 1 FROM appointments a WHERE a.tenant_id = ?7 AND a.customer_id = messages.customer_id
+       AND (g.unless_booked = 0 OR NOT EXISTS (SELECT 1 FROM appointments a WHERE a.tenant_id = ?5 AND a.customer_id = messages.customer_id
              AND a.status = 'booked' AND a.start_at > ?1))
-       AND NOT EXISTS (SELECT 1 FROM consents k WHERE k.tenant_id = ?7 AND k.customer_id = messages.customer_id
+       AND NOT EXISTS (SELECT 1 FROM consents k WHERE k.tenant_id = ?5 AND k.customer_id = messages.customer_id
              AND k.channel = messages.channel AND k.purpose = messages.purpose AND k.status = 'withdrawn')
-       AND NOT EXISTS (SELECT 1 FROM suppressions s WHERE s.tenant_id = ?7 AND s.channel = messages.channel AND s.address_hash = ?9
+       AND NOT EXISTS (SELECT 1 FROM suppressions s WHERE s.tenant_id = ?5 AND s.channel = messages.channel AND s.address_hash = g.address_hash
              AND (messages.purpose = 'marketing' OR s.reason = 'manual'))
-       AND (purpose <> 'marketing' OR (
-             EXISTS (SELECT 1 FROM consents k WHERE k.tenant_id = ?7 AND k.customer_id = messages.customer_id
+       AND (messages.purpose <> 'marketing' OR (
+             EXISTS (SELECT 1 FROM consents k WHERE k.tenant_id = ?5 AND k.customer_id = messages.customer_id
                AND k.channel = messages.channel AND k.purpose = 'marketing' AND k.status = 'granted')
-             AND (SELECT COUNT(*) FROM messages o WHERE o.tenant_id = ?7 AND o.customer_id = messages.customer_id AND o.id <> messages.id
-               AND o.purpose = 'marketing' AND o.status IN ('sent','dispatching') AND o.dispatched_at > ?10) < ?11))`,
+             AND (SELECT COUNT(*) FROM messages o WHERE o.tenant_id = ?5 AND o.customer_id = messages.customer_id AND o.id <> messages.id
+               AND o.purpose = 'marketing' AND o.status IN ('sent','dispatching') AND o.dispatched_at > ?7) < ?8))
+     RETURNING messages.id`,
   )
     .bind(
       now.toISOString(),
       // From this moment, not from the start of the run: earlier messages of the batch may have been slow.
       new Date(Math.max(now.getTime(), Date.now()) + LEASE_MS).toISOString(),
-      message.subject,
-      message.body,
       provider.key,
-      m.id,
+      JSON.stringify(items),
       tenant.id,
       lease,
-      await addressHash(env, tenant.id, to),
       new Date(now.getTime() - marketingPeriodDays * DAY_MS).toISOString(),
       marketingMax,
-      to,
-      unlessBooked ? 1 : 0,
     )
-    .run()
-  return result.meta.changes === 1
+    .all<{ id: string }>()
+  return new Set(results.map((r) => r.id))
 }
 
 export async function isSendingPaused(env: Env, tenantId: string): Promise<boolean> {
@@ -321,83 +325,109 @@ export async function processTenant(
   const lease = randomToken(12)
   const { results: claimed } = await env.DB.prepare(
     `UPDATE messages SET status = 'leased', lease_token = ?1, lease_until = ?2, updated_at = ?3
-     WHERE id IN (
-       SELECT id FROM messages WHERE tenant_id = ?4 AND next_attempt_at <= ?3
-         AND (status = 'queued' OR (status IN ('leased','dispatching') AND lease_until < ?3))
-         AND (campaign_id IS NULL OR ?5 = 1) AND (care_rule_id IS NULL OR ?6 = 1)
+     WHERE id IN (SELECT id FROM (
+       SELECT * FROM (SELECT id, next_attempt_at FROM messages WHERE tenant_id = ?4 AND status = 'queued' AND next_attempt_at <= ?3
+         AND (campaign_id IS NULL OR ?5 = 1) AND (care_rule_id IS NULL OR ?6 = 1) ORDER BY next_attempt_at LIMIT ?7)
+       UNION ALL
+       SELECT id, next_attempt_at FROM messages WHERE tenant_id = ?4 AND status IN ('leased','dispatching') AND next_attempt_at <= ?3 AND lease_until < ?3
+         AND (campaign_id IS NULL OR ?5 = 1) AND (care_rule_id IS NULL OR ?6 = 1))
        ORDER BY next_attempt_at LIMIT ?7)
      RETURNING *`,
   )
     .bind(lease, new Date(now.getTime() + LEASE_MS).toISOString(), iso, tenant.id, modules.growth ? 1 : 0, modules.care ? 1 : 0, limit)
     .all<MessageRow>()
 
-  const settle = (id: string, status: string, reason: string | null, nextAttempt?: Date, providerId?: string) =>
-    env.DB.prepare(
-      `UPDATE messages SET status = ?, reason = ?, next_attempt_at = COALESCE(?, next_attempt_at),
-         provider_message_id = COALESCE(?, provider_message_id), lease_token = NULL, lease_until = NULL, updated_at = ?
-       WHERE id = ? AND tenant_id = ? AND lease_token = ? AND status IN ('leased','dispatching')`,
-    )
-      .bind(status, reason, nextAttempt?.toISOString() ?? null, providerId ?? null, new Date().toISOString(), id, tenant.id, lease)
-      .run()
+  /** What happened to the messages of one group, written in one statement. */
+  let outcomes: { id: string; status: string; reason: string | null; next?: string; provider?: string }[] = []
+  const settle = (id: string, status: string, reason: string | null, next?: Date, providerId?: string) => outcomes.push({ id, status, reason, next: next?.toISOString(), provider: providerId })
+  const record = async () => {
+    if (outcomes.length === 0) return
+    const list = JSON.stringify(outcomes)
+    outcomes = []
+    await env.DB.prepare(
+      `UPDATE messages SET status = o.status, reason = o.reason, next_attempt_at = COALESCE(o.next, next_attempt_at),
+         provider_message_id = COALESCE(o.provider, provider_message_id), lease_token = NULL, lease_until = NULL, updated_at = ?1
+       FROM (SELECT value ->> 'id' AS id, value ->> 'status' AS status, value ->> 'reason' AS reason, value ->> 'next' AS next, value ->> 'provider' AS provider FROM json_each(?2)) o
+       WHERE messages.id = o.id AND +messages.tenant_id = ?3 AND messages.lease_token = ?4 AND +messages.status IN ('leased','dispatching')`,
+    ).bind(new Date().toISOString(), list, tenant.id, lease).run()
+  }
+
+  const deliver = async ({ m, decision }: Ready) => {
+    const attempt = m.attempts + 1
+    const result = await provider.send({
+      idempotencyKey: m.idempotency_key,
+      messageId: m.id,
+      tenantId: tenant.id,
+      channel: m.channel,
+      to: decision.to,
+      subject: decision.message.subject,
+      body: decision.message.body,
+      unsubscribeUrl: decision.message.unsubscribeUrl,
+      attempt,
+    })
+    if (result.ok) {
+      settle(m.id, 'sent', null, undefined, result.providerMessageId)
+      summary.sent++
+    } else if (result.permanent || attempt >= RETRY_LIMIT) {
+      settle(m.id, 'failed', result.code)
+      summary.failed++
+    } else {
+      settle(m.id, 'queued', result.code, new Date(now.getTime() + retryDelayMs(attempt)))
+      summary.retrying++
+    }
+  }
+  // Whatever fails here leaves its lease to expire; the message is then retried or marked unknown_outcome.
+  const failed = (list: MessageRow[], error: unknown) => list.forEach((m) => log('error', 'message_processing_failed', { messageId: m.id, error: String(error) }))
 
   summary.claimed = claimed.length
   const data = claimed.length ? await loadBatch(env, tenant, claimed, now) : null
-  for (const m of claimed) {
+  let group: Ready[] = []
+  const send = async () => {
+    const list = group
+    group = []
     try {
-      const decision = await finalCheck(env, tenant, m, data!, now)
-      if (decision.action === 'skip') {
-        await settle(m.id, 'skipped', decision.reason)
-        summary.skipped++
-        continue
-      }
-      if (decision.action === 'cancel') {
-        await settle(m.id, 'cancelled', decision.reason)
-        continue
-      }
-      if (decision.action === 'defer') {
-        await settle(m.id, 'queued', decision.reason, decision.until)
-        summary.deferred++
-        continue
-      }
-      if (!(await passGate(env, tenant, m, lease, decision, provider, now))) {
+      if (list.length) {
+        const passed = await passGate(env, tenant, list, lease, provider, now)
+        const stopped = list.filter(({ m }) => !passed.has(m.id))
         // Something changed in the last moment. Put it back; the next run gives the precise reason.
-        await settle(m.id, 'queued', 'rechecking')
-        if (await isSendingPaused(env, tenant.id)) summary.paused = true
-        summary.deferred++
-        continue
+        for (const { m } of stopped) settle(m.id, 'queued', 'rechecking')
+        summary.deferred += stopped.length
+        if (stopped.length && (await isSendingPaused(env, tenant.id))) summary.paused = true
+        await Promise.all(
+          list.filter(({ m }) => passed.has(m.id)).map(async (r) => {
+            if (r.m.purpose === 'marketing') data!.marketing.set(r.m.customer_id, (data!.marketing.get(r.m.customer_id) ?? 0) + 1)
+            await deliver(r).catch((error: unknown) => failed([r.m], error))
+          }),
+        )
       }
-      if (m.purpose === 'marketing') data!.marketing.set(m.customer_id, (data!.marketing.get(m.customer_id) ?? 0) + 1)
-      const attempt = m.attempts + 1
-      const result = await provider.send({
-        idempotencyKey: m.idempotency_key,
-        messageId: m.id,
-        tenantId: tenant.id,
-        channel: m.channel,
-        to: decision.to,
-        subject: decision.message.subject,
-        body: decision.message.body,
-        unsubscribeUrl: decision.message.unsubscribeUrl,
-        attempt,
-      })
-      if (result.ok) {
-        await settle(m.id, 'sent', null, undefined, result.providerMessageId)
-        summary.sent++
-      } else if (result.permanent || attempt >= RETRY_LIMIT) {
-        await settle(m.id, 'failed', result.code)
-        summary.failed++
-      } else {
-        await settle(m.id, 'queued', result.code, new Date(now.getTime() + retryDelayMs(attempt)))
-        summary.retrying++
-      }
+      await record()
     } catch (error) {
-      // Leave the lease to expire; the message is then retried or marked unknown_outcome.
-      log('error', 'message_processing_failed', { messageId: m.id, error: String(error) })
+      failed(list.map((r) => r.m), error)
     }
   }
+  for (const m of claimed) {
+    if (group.length >= (provider.parallel ?? 1) || group.some((r) => r.m.customer_id === m.customer_id)) await send()
+    try {
+      const decision = await finalCheck(env, tenant, m, data!, now)
+      if (decision.action === 'send') group.push({ m, decision })
+      else if (decision.action === 'defer') {
+        settle(m.id, 'queued', decision.reason, decision.until)
+        summary.deferred++
+      } else {
+        settle(m.id, decision.action === 'skip' ? 'skipped' : 'cancelled', decision.reason)
+        if (decision.action === 'skip') summary.skipped++
+      }
+    } catch (error) {
+      failed([m], error)
+    }
+  }
+  await send()
 
   if (summary.sent) await countMonthStatement(env, tenant.id, now, summary.sent).run()
   await env.DB.prepare(
-    `UPDATE campaigns SET status = 'completed', completed_at = ?1, updated_at = ?1
+    `UPDATE campaigns SET status = 'completed', completed_at = ?1, updated_at = ?1,
+       final_recipients = (SELECT COUNT(*) FROM campaign_recipients r WHERE r.campaign_id = campaigns.id AND r.tenant_id = ?2 AND r.control = 0),
+       final_sent = (SELECT COUNT(*) FROM messages m WHERE m.tenant_id = ?2 AND m.campaign_id = campaigns.id AND m.status = 'sent')
      WHERE tenant_id = ?2 AND status = 'sending' AND NOT EXISTS (
        SELECT 1 FROM messages m WHERE m.tenant_id = ?2 AND m.campaign_id = campaigns.id AND m.status IN ('queued','leased','dispatching'))`,
   )

@@ -87,6 +87,7 @@ export class LiveProvider implements MessageProvider {
   readonly key = 'live'
   readonly simulated = false
   readonly supportsIdempotency = false
+  readonly parallel = 5
 
   constructor(
     private readonly channels: Partial<Record<Channel, ChannelProvider>>,

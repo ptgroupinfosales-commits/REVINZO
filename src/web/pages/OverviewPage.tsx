@@ -3,7 +3,7 @@ import { Link, Navigate } from 'react-router'
 import { WeeklyVisits } from '../components/WeeklyVisits'
 import { GettingStarted } from '../components/GettingStarted'
 import { Button, ButtonLink, Card, Load, Notice, PageHead, TextField } from '../components/ui'
-import { FreshnessNotice, ServiceRow } from '../components/shared'
+import { CountedAt, FreshnessNotice, ServiceRow } from '../components/shared'
 import { api } from '../lib/api'
 import { useAction, useApi } from '../lib/hooks'
 import { useI18n } from '../lib/i18n'
@@ -151,6 +151,7 @@ function GrowthOverview() {
                   <Stat label={t('overview.newCustomers')} value={o.newCustomers} previous={o.newCustomersPrevious} />
                   <Stat label={t('overview.returning')} value={o.returningCustomers} previous={o.returningCustomersPrevious} />
                 </div>
+                <CountedAt at={o.generatedAt} />
               </section>
               {o.totalCustomers > 0 && (
                 <div className="overview-status">

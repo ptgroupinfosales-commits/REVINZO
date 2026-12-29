@@ -30,5 +30,7 @@ export interface MessageProvider {
    * marked failed with `unknown_outcome` instead of risking a duplicate.
    */
   readonly supportsIdempotency: boolean
+  /** How many messages may be on their way at the same moment. An emergency stop cannot call these back. Default 1. */
+  readonly parallel?: number
   send(message: OutboundMessage): Promise<SendResult>
 }

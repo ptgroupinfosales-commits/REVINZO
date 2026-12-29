@@ -9,6 +9,7 @@ export class MockMessageProvider implements MessageProvider {
   readonly key = 'mock'
   readonly simulated = true
   readonly supportsIdempotency = true
+  readonly parallel = 5
 
   constructor(private readonly db: D1Database) {}
 

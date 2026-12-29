@@ -81,9 +81,20 @@ Read again: accounts, email links, two-step sign-in, consent, merging, delivery,
 
 Done by the developer (an AI). It is not an independent review.
 
+## Review of 29 December 2026: isolation and failures
+
+- A test calls every route that takes an id with the ids of another business, in the address and in the body. None was accepted, and all rows of that
+  business stayed the same. Every business route refuses a visitor without a session.
+- 24 kinds of strange input were sent into every field of most writing routes. No server error remained; one was found and fixed.
+- The database was made to fail at every single step of a sending run and of five kinds of changes. No message went out twice to a provider
+  that cannot recognise repeats, and no change was left half done.
+- Remembered figures hold counts and customer ids, never names or addresses.
+
+Done by the developer (an AI). It is not an independent review.
+
 ## Before production
 
 Independent review · data processing agreement and privacy text · rate limits on the Cloudflare edge · alerts on errors ·
-backup restore exercised · a paid Workers plan · in Brevo: verified sender, click tracking off, use of the key.
+backup restore exercised on the hosted database (done locally) · a paid Workers plan · in Brevo: verified sender, click tracking off, use of the key.
 
 Report a vulnerability privately to the repository owner, not in a public issue.

@@ -31,6 +31,7 @@ Account emails and consent confirmations: EmailTransport (simulated, or Brevo)
 | Tenant from the session, membership read on every request | An id in a request can never select a business; removed members lose access at once |
 | Own sessions in D1, only token hashes stored | No paid identity service; sessions can be revoked |
 | Visit figures per customer stored in `customer_stats`; the return status is computed from them in SQL when read | Fast with many customers. Triggers mark what changed and the next read refreshes it, so the figures cannot stay wrong. The status depends on today and on the settings, so it is not stored |
+| Figures of the overview, recommendations and reports are remembered per business until its data changes | Triggers raise a version, so nobody can forget it in the code. Only counts and customer ids are stored |
 | The rules for the return status exist twice: in SQL and in `test/reference` | Tests compare both on random histories |
 | Outbox table instead of a queue service | No paid product; atomic with the data; easy to inspect |
 | The job picks businesses with work, longest waiting first, within a query budget | One run has a database query limit; no business can block the others |
@@ -73,6 +74,7 @@ it is retried only when the provider supports idempotency keys; otherwise it end
 
 | Problem | What to do |
 | --- | --- |
+| Remembered figures look wrong | `DELETE FROM cached_answers`; the next view counts again |
 | Wrong messages are going out | *Stop all sending* (business) or the platform stop. Queued messages stay; cancel the campaign, then resume |
 | Wrong import | *Undo import*, within 30 days. Records changed or used since are kept |
 | A run crashed | Nothing: leases expire after two minutes and the next run continues |

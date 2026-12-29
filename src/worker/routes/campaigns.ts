@@ -63,8 +63,8 @@ const view = (r: CampaignRow) => ({
 campaigns.get('/', allow('campaigns.read'), async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT c.id, c.name, c.channel, c.status, c.scheduled_at AS scheduledAt, c.created_at AS createdAt,
-       (SELECT COUNT(*) FROM campaign_recipients r WHERE r.campaign_id = c.id AND r.tenant_id = c.tenant_id AND r.control = 0) AS recipients,
-       (SELECT COUNT(*) FROM messages m WHERE m.tenant_id = c.tenant_id AND m.campaign_id = c.id AND m.status = 'sent') AS sent
+       COALESCE(c.final_recipients, (SELECT COUNT(*) FROM campaign_recipients r WHERE r.campaign_id = c.id AND r.tenant_id = c.tenant_id AND r.control = 0)) AS recipients,
+       COALESCE(c.final_sent, (SELECT COUNT(*) FROM messages m WHERE m.tenant_id = c.tenant_id AND m.campaign_id = c.id AND m.status = 'sent')) AS sent
      FROM campaigns c WHERE c.tenant_id = ? ORDER BY c.created_at DESC LIMIT 100`,
   )
     .bind(c.get('tenant').id)

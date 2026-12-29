@@ -962,6 +962,7 @@ export const sk: Dictionary = {
   'start.why.care': 'Poďakovanie alebo pripomienka potom odíde bez práce navyše.',
   'start.why.loyalty': 'Body dávajú zákazníkom dôvod vrátiť sa.',
   'start.why.campaign': 'Pred odoslaním uvidíte zoznam príjemcov.',
+  'common.countedAt': 'Spočítané {date}.',
   'platform.paused': 'Odosielanie zastavené',
   'platform.suspend': 'Pozastaviť',
   'platform.activate': 'Obnoviť',

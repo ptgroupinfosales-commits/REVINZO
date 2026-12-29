@@ -7,8 +7,8 @@ before choosing a plan.
 | --- | --- | --- |
 | Processor time | 10 ms per request and per job run, with some room for rare overruns | **Too little for passwords**, see below |
 | Database queries | 1,000 per run | The job stops at 300 (Free) or 600 (Paid) |
-| Rows read | 5 million per day | About 50 per message |
-| Rows written | 100,000 per day; every index adds one | About 18 per message, so at most about 5,500 messages |
+| Rows read | 5 million per day | About 50 per message; for pages see *Rows read* below |
+| Rows written | 100,000 per day; every index adds one | About 19 per message, so at most about 5,200 messages |
 | Database size | 500 MB each, 5 GB per account | Enough for a pilot |
 | Requests | 100,000 per day | Enough for a pilot |
 | Outgoing requests | 50 per run | One per email |
@@ -58,9 +58,35 @@ milliseconds; *once* means a single measurement. Repeat with `node scripts/bench
 At 50,000 the old version could not submit a campaign to everyone at all: the list of recipients was too long for one database parameter.
 There is therefore no complete "before" at that size.
 
-**Rows, not time, are the limit on Free.** The overview reads at least one row per customer. With 50,000 customers that is about 100 views
-per day before the 5 million rows are used up. That is an estimate from the size of the data, not a measurement on Cloudflare. A business of that
-size needs Workers Paid.
+**Rows, not time, are the limit on Free.** Counting reads at least one row per customer, so a business with 50,000 customers that changes all day
+still needs Workers Paid. That is an estimate, not a measurement on Cloudflare.
+
+### After answers are remembered (migration 0013)
+
+29 December 2026, same machine, 50 other businesses. The overview, the recommendations and the reports are counted once and then answered from the
+stored result until something changes, at most 15 minutes. For more than 5,000 customers the result may be a few minutes old after a change (5 minutes, reports 30);
+the page shows the time.
+
+| Milliseconds | 1,000 | 10,000 | 50,000 |
+| --- | --- | --- | --- |
+| Overview, remembered | 16 | 16 | 15 |
+| Recommendations, remembered | 21 | 23 | 26 |
+| Reports, remembered | 19 | 16 | 16 |
+| Recommendations, first count (once) | 36 | 88 | 264 |
+| Reports, first count (once) | 50 | 324 | 1,768 |
+| First read after every visit changed (once) | 104 | 516 | 2,481 |
+
+**Rows read**, 1,000 customers with 6,000 visits, local database:
+
+| Request | Before | Now, unchanged data |
+| --- | --- | --- |
+| Overview | 14,006 | 18 |
+| Reports | 80,016 | 7 |
+| Recommendations | 11,502 | below 4,000 |
+| Customers, first page | 1,233 | 209 |
+| Plan | 1,006 | 7 |
+
+The first count after a change still reads as much as before. `test/integration/reads.test.ts` fails when these pages read more again.
 
 ## Measured on hosted TEST, Free plan
 
@@ -97,8 +123,8 @@ In `src/worker/lib/limits.ts`, chosen by `WORKER_PLAN`. Anything other than `pai
 | --- | --- | --- |
 | Database queries | 300 | 600 |
 | Businesses | 10 | 500 |
-| Messages | 10 | 1,000 |
-| Messages for one business before the next has its turn | 5 | 30 |
+| Messages | 10 | 500 |
+| Messages for one business before the next has its turn | 5 | 50 |
 | **Messages per day, all businesses** | 2,000 | 1,000,000 |
 
 - Whoever waited longest goes first. Unfinished work continues in the next minute.

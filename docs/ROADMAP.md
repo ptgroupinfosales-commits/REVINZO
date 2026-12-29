@@ -29,6 +29,8 @@ under Settings → Upcoming features, except in production.
 | 21 | SaaS Management | Partial | Several businesses per person, plans with limits, requests for a plan, modules, suspension, search, activity log | Prices and payment | – |
 | 22 | White Label | Simulation | – | Own brand and domain, resellers | 21 |
 
+Proposed prices and reseller options: [COMMERCIAL_PLAN_VI.md](COMMERCIAL_PLAN_VI.md). Nothing of it is switched on.
+
 ## Order
 
 1. **V1.1 — ready for a pilot:** built: verification, password reset, double opt-in, Brevo adapter, limits per Cloudflare plan. Still

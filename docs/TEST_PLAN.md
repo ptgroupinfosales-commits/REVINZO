@@ -35,8 +35,8 @@ Files are in `test/integration` unless they start with `e2e` or `test/unit`.
 | Campaign cancellation | `messaging` "cancels a scheduled campaign", "cancels in the middle of sending"; `e2e/messaging` |
 | Emergency shutdown | `messaging` "stops everything at once", "has a platform-wide stop"; `e2e/messaging` |
 | QR landing pages | `qr-sync` "has a permanent code and a public page"; `e2e/messaging` |
-| Mobile responsiveness | `e2e/mobile`: 38 pages in 4 languages without sideways scrolling, script errors or blocked content |
-| Database migrations | `qr-sync` "are applied, repeatable and leave a consistent database" |
+| Phone, tablet, desktop | `e2e/layout`: 38 pages in 4 languages on a phone, a tablet upright and sideways, and a desktop, without sideways scrolling, script errors or blocked content |
+| Database migrations | `qr-sync` "are applied, repeatable and leave a consistent database"; `test/unit/migrations`: every step from the first version with data, broken off half way, same structure as new |
 | Data export and deletion | `customers` "exports everything about one person", "erases a person everywhere"; `e2e/crm` |
 | Stale sync protection | `messaging` "holds back visit-based messages while data is stale"; `e2e/messaging` |
 
@@ -70,6 +70,9 @@ Files are in `test/integration` unless they start with `e2e` or `test/unit`.
 | Simulations: isolation, not in production, no real records | `lab`; `test/unit/lab`; `e2e/lab` |
 | Real adapters stay locked; invented answers | `test/unit/providers` |
 | Confirming an invitation and a sign-up with simulated email | `hosted`, `account-email`; `e2e/account` |
+| Rows read per page, remembered answers, changes visible at once | `reads` |
+| Database fails at every single step: no message twice, nothing half done | `recovery` |
+| 24 kinds of strange input in every field, ids of another business on every route, no session | `robustness` |
 | Processor time | `node scripts/cpu.mjs`, by hand |
 
 ## Last results — 29 December 2026
@@ -77,14 +80,25 @@ Files are in `test/integration` unless they start with `e2e` or `test/unit`.
 | Check | Result |
 | --- | --- |
 | Types and lint | No errors, no warnings |
-| Unit and integration | 285 of 285 passed |
-| End to end | 40 of 40 passed |
+| Unit and integration | 311 of 311 passed |
+| End to end | 67 of 67 passed |
 | Build, dry-run for TEST | Passed |
 | `npm audit` | 0 known vulnerabilities |
 
 The first V1 run of the browser tests had 4 failures out of 16. One was a real fault: the New campaign page crashed in current
 Chromium, because of how the tabs scrolled into view. It was fixed. Two led to dates being written day first in English as
 well. One was a mistake in the test. No test was removed or weakened to pass.
+
+## Going back, tried on 29 December 2026
+
+- The previous version of the code (`b9af86a`) ran its own tests on the database with migration 0013: 284 of 285 passed. The one failure compares the list
+  of migration names. The code can therefore be rolled back without touching the database.
+- A local export was restored into an empty database: 50 tables and 897 rows were identical, the structure too. This was not tried on hosted TEST.
+
+## Found by the new tests and fixed
+
+- The page with segments failed when no segment had any rule.
+- Undoing an import counted too many restored records after migration 0013, because triggers were counted as well.
 
 ## Not covered
 

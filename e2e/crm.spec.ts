@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { totpCode } from '../src/worker/lib/totp'
-import { api, dueCustomer, newBusiness, PASSWORD, signIn, unique } from './helpers'
+import { api, dueCustomer, newBusiness, PASSWORD, signIn, signOut, unique } from './helpers'
 
 test('sign up, review services, add and find a customer', async ({ page }) => {
   const email = `lan-${unique()}@example.com`
@@ -142,7 +142,7 @@ test('the interface works in all four languages and remembers the choice', async
   const { email } = await newBusiness(page)
   await page.goto('/settings/account')
   for (const [code, heading] of [['vi', 'Tài khoản của tôi'], ['nl', 'Mijn account'], ['sk', 'Môj účet']] as const) {
-    await page.locator('select').first().selectOption(code)
+    await page.locator('select:visible').first().selectOption(code)
     await expect(page.getByRole('heading', { name: heading })).toBeVisible()
     await expect(page.locator('html')).toHaveAttribute('lang', code)
   }
@@ -157,7 +157,7 @@ test('the interface works in all four languages and remembers the choice', async
   await page.getByLabel('Password').fill(PASSWORD)
   await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page.getByRole('heading', { name: 'Prehľad' })).toBeVisible()
-  await page.getByRole('button', { name: 'Odhlásiť sa' }).click()
+  await signOut(page, 'Odhlásiť sa')
   // Picking a language on the sign-in page is a choice: the app opens in it, now and next time.
   await page.locator('.auth select.language').selectOption('vi')
   await page.locator('input[name=email]').fill(email)
@@ -176,7 +176,7 @@ test('sign out ends the session', async ({ page }) => {
   const { email } = await newBusiness(page)
   await page.context().clearCookies()
   await signIn(page, email)
-  await page.getByRole('button', { name: 'Sign out' }).click()
+  await signOut(page, 'Sign out')
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
   expect((await page.request.get('/api/customers')).status()).toBe(401)
 })

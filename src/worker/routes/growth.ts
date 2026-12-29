@@ -7,6 +7,7 @@ import { allow, requireModule } from '../lib/auth'
 import { newId } from '../lib/crypto'
 import { notFound } from '../lib/errors'
 import { readBody } from '../lib/util'
+import { remembered } from '../services/answers'
 import { matches, segmentValues, settleFor } from '../services/audience'
 import { CUSTOMERS, loadFreshness, queryCustomers, toSnapshot, type SnapshotRow } from '../services/snapshots'
 
@@ -16,21 +17,59 @@ growth.use(requireModule('growth'), allow('growth.read'))
 const PERIOD_DAYS = 30
 const WEEKS = 12
 const SHOWN = 200
+/** How old a count of a large business may be after a change. */
+const LATE_MS = 5 * 60_000
 
 growth.get('/overview', async (c) => {
   const t = c.get('tenant')
   const now = new Date()
   const ago = (days: number) => new Date(now.getTime() - days * DAY_MS).toISOString()
-  // Includes visits of erased customers: they really took place.
-  const [weeks, totals, checkins, unresolved, feedback, setup] = await c.env.DB.batch([
-    c.env.DB.prepare(
-      `SELECT CAST((julianday(?2) - julianday(start_at)) / 7 AS INTEGER) AS weeksAgo, COUNT(*) AS visits
-       FROM appointments WHERE tenant_id = ?1 AND status = 'completed' AND start_at <= ?2 AND start_at > ?3 GROUP BY weeksAgo`,
-    ).bind(t.id, now.toISOString(), ago(WEEKS * 7)),
-    c.env.DB.prepare(
-      `SELECT COALESCE(SUM(start_at > ?2), 0) AS current, COALESCE(SUM(start_at <= ?2), 0) AS previous FROM appointments
-       WHERE tenant_id = ?1 AND status = 'completed' AND start_at <= ?3 AND start_at > ?4`,
-    ).bind(t.id, ago(PERIOD_DAYS), now.toISOString(), ago(PERIOD_DAYS * 2)),
+  const { value: counted, at } = await remembered(c.env, t, 'overview', now, { lateMs: LATE_MS }, async () => {
+    // Includes visits of erased customers: they really took place.
+    const [statuses, periods, weeks, totals] = (await queryCustomers(c.env, t, now, [
+      [`SELECT status, COUNT(*) AS n FROM ${CUSTOMERS} x GROUP BY status`],
+      [
+        `SELECT COALESCE(SUM(p.current > 0 AND k.first_visit_at > ?3), 0) AS newCustomers, COALESCE(SUM(p.current > 0 AND k.first_visit_at <= ?3), 0) AS returningCustomers,
+           COALESCE(SUM(p.previous > 0 AND k.first_visit_at > ?4), 0) AS newCustomersPrevious, COALESCE(SUM(p.previous > 0 AND k.first_visit_at <= ?4), 0) AS returningCustomersPrevious
+         FROM (SELECT customer_id, SUM(start_at > ?3) AS current, SUM(start_at <= ?3) AS previous FROM appointments
+               WHERE tenant_id = ?1 AND customer_id IS NOT NULL AND status = 'completed' AND start_at <= ?2 ->> '$.now' AND start_at > ?4 GROUP BY customer_id) p
+         JOIN customer_stats k ON k.tenant_id = ?1 AND k.customer_id = p.customer_id`,
+        ago(PERIOD_DAYS),
+        ago(PERIOD_DAYS * 2),
+      ],
+      [
+        `SELECT CAST((julianday(?2 ->> '$.now') - julianday(start_at)) / 7 AS INTEGER) AS weeksAgo, COUNT(*) AS visits
+         FROM appointments WHERE tenant_id = ?1 AND status = 'completed' AND start_at <= ?2 ->> '$.now' AND start_at > ?3 GROUP BY weeksAgo`,
+        ago(WEEKS * 7),
+      ],
+      [
+        `SELECT COALESCE(SUM(start_at > ?3), 0) AS current, COALESCE(SUM(start_at <= ?3), 0) AS previous FROM appointments
+         WHERE tenant_id = ?1 AND status = 'completed' AND start_at <= ?2 ->> '$.now' AND start_at > ?4`,
+        ago(PERIOD_DAYS),
+        ago(PERIOD_DAYS * 2),
+      ],
+    ])) as [{ status: string; n: number }[], Record<string, number>[], { weeksAgo: number; visits: number }[], { current: number; previous: number }[]]
+    const by = (status: string) => statuses.find((s) => s.status === status)?.n ?? 0
+    const byWeek = new Map(weeks.map((w) => [w.weeksAgo, w.visits]))
+    return {
+      totalCustomers: statuses.reduce((sum, s) => sum + s.n, 0),
+      ...periods[0],
+      completedVisits: totals[0]!.current,
+      completedVisitsPrevious: totals[0]!.previous,
+      due: by('due'),
+      inactive: by('inactive'),
+      booked: by('booked'),
+      active: by('active'),
+      unresolved: by('unresolved'),
+      noVisits: by('no_visits'),
+      weeks: Array.from({ length: WEEKS }, (_, i) => {
+        const weeksAgo = WEEKS - 1 - i
+        return { from: ago((weeksAgo + 1) * 7), to: ago(weeksAgo * 7), visits: byWeek.get(weeksAgo) ?? 0 }
+      }),
+    }
+  })
+  // What people act on right now is always counted anew. These read a few rows only.
+  const [checkins, unresolved, feedback, setup] = await c.env.DB.batch([
     c.env.DB.prepare(`SELECT COUNT(*) AS n FROM checkins WHERE tenant_id = ? AND status = 'pending'`).bind(t.id),
     c.env.DB.prepare(`SELECT COUNT(*) AS n FROM appointments WHERE tenant_id = ? AND status = 'booked' AND start_at < ? AND start_at > ?`).bind(t.id, now.toISOString(), ago(14)),
     c.env.DB.prepare(`SELECT COUNT(*) AS n FROM feedback WHERE tenant_id = ? AND rating <= 3 AND handled_at IS NULL`).bind(t.id),
@@ -43,41 +82,12 @@ growth.get('/overview', async (c) => {
     ).bind(t.id),
   ])
   const n = (r: D1Result | undefined) => (r!.results[0] as { n: number }).n
-  const visits = totals!.results[0] as { current: number; previous: number }
-  const byWeek = new Map((weeks!.results as { weeksAgo: number; visits: number }[]).map((w) => [w.weeksAgo, w.visits]))
-
-  const [statuses, periods] = (await queryCustomers(c.env, t, now, [
-    [`SELECT status, COUNT(*) AS n FROM ${CUSTOMERS} x GROUP BY status`],
-    [
-      `SELECT COALESCE(SUM(p.current > 0 AND k.first_visit_at > ?3), 0) AS newCustomers, COALESCE(SUM(p.current > 0 AND k.first_visit_at <= ?3), 0) AS returningCustomers,
-         COALESCE(SUM(p.previous > 0 AND k.first_visit_at > ?4), 0) AS newCustomersPrevious, COALESCE(SUM(p.previous > 0 AND k.first_visit_at <= ?4), 0) AS returningCustomersPrevious
-       FROM (SELECT customer_id, SUM(start_at > ?3) AS current, SUM(start_at <= ?3) AS previous FROM appointments
-             WHERE tenant_id = ?1 AND customer_id IS NOT NULL AND status = 'completed' AND start_at <= ?2 ->> '$.now' AND start_at > ?4 GROUP BY customer_id) p
-       JOIN customer_stats k ON k.tenant_id = ?1 AND k.customer_id = p.customer_id`,
-      ago(PERIOD_DAYS),
-      ago(PERIOD_DAYS * 2),
-    ],
-  ])) as [{ status: string; n: number }[], Record<string, number>[]]
-  const by = (status: string) => statuses.find((s) => s.status === status)?.n ?? 0
 
   return c.json({
-    generatedAt: now.toISOString(),
+    generatedAt: at,
     periodDays: PERIOD_DAYS,
     freshness: await loadFreshness(c.env, t, now),
-    totalCustomers: statuses.reduce((sum, s) => sum + s.n, 0),
-    ...periods[0],
-    completedVisits: visits.current,
-    completedVisitsPrevious: visits.previous,
-    due: by('due'),
-    inactive: by('inactive'),
-    booked: by('booked'),
-    active: by('active'),
-    unresolved: by('unresolved'),
-    noVisits: by('no_visits'),
-    weeks: Array.from({ length: WEEKS }, (_, i) => {
-      const weeksAgo = WEEKS - 1 - i
-      return { from: ago((weeksAgo + 1) * 7), to: ago(weeksAgo * 7), visits: byWeek.get(weeksAgo) ?? 0 }
-    }),
+    ...counted,
     /** What a new business still has to set up, so the first page can lead the way. */
     setup: { ...Object.fromEntries(Object.entries(setup!.results[0] as Record<string, number>).map(([k, v]) => [k, v === 1])), booking: t.settings.contact.bookingUrl !== '' },
     todo: { pendingCheckins: n(checkins), unresolvedBookings: n(unresolved), openComplaints: n(feedback) },
@@ -90,14 +100,23 @@ growth.get('/recommendations', async (c) => {
   const now = new Date()
   const freshness = await loadFreshness(c.env, t, now)
   const lapsed = `FROM ${CUSTOMERS} x WHERE x.status IN ('due','inactive')`
-  const [rows, total] = await queryCustomers(c.env, t, now, [
-    // Due customers first, most overdue at the top.
+  // Due customers first, most overdue at the top.
+  const order = 'ORDER BY x.status, x.due_at, x.id'
+  const { value: found, at } = await remembered(c.env, t, 'recommendations', now, { lateMs: LATE_MS }, async () => {
+    const [ids, total] = await queryCustomers(c.env, t, now, [
+      [`SELECT x.id ${lapsed} ${order} LIMIT ${SHOWN}`],
+      [`SELECT COUNT(*) AS n ${lapsed}`],
+    ])
+    return { ids: ids!.map((r) => r.id as string), total: total![0]!.n as number }
+  })
+  // Status, name and consent of the people shown are always read anew, so nobody who just booked or withdrew is listed.
+  const [rows] = await queryCustomers(c.env, t, now, [
     [
       `SELECT x.*, (SELECT json_group_array(n.channel) FROM consents n WHERE n.tenant_id = ?1 AND n.customer_id = x.id AND n.purpose = 'marketing' AND n.status = 'granted') AS consented
-       ${lapsed} ORDER BY x.status, x.due_at, x.id LIMIT ${SHOWN}`,
+       ${lapsed} AND x.id IN (SELECT value FROM json_each(?3)) ${order}`,
+      JSON.stringify(found.ids),
     ],
-    [`SELECT COUNT(*) AS n ${lapsed}`],
-  ])
+  ], found.ids)
   const items = (rows as unknown as (SnapshotRow & { consented: string })[]).map((r) => {
     const s = toSnapshot(r)
     const consented = JSON.parse(r.consented) as string[]
@@ -109,7 +128,7 @@ growth.get('/recommendations', async (c) => {
       action: channels.length === 0 ? 'ask_consent' : s.retention.status === 'due' ? 'rebook' : 'win_back',
     }
   })
-  return c.json({ freshness, actionable: isActionable(freshness), total: total![0]!.n, items })
+  return c.json({ freshness, actionable: isActionable(freshness), total: found.total, countedAt: at, items })
 })
 
 // --- Saved segments ---

@@ -16,7 +16,10 @@ export default defineConfig({
   use: { baseURL: `http://localhost:${PORT}`, locale: 'en-GB', timezoneId: 'Europe/Amsterdam', trace: 'retain-on-failure' },
   projects: [
     { name: 'desktop', use: { ...devices['Desktop Chrome'] }, testIgnore: /mobile/ },
-    { name: 'mobile', use: { ...devices['Pixel 7'] }, testMatch: /mobile/ },
+    { name: 'mobile', use: { ...devices['Pixel 7'] }, testMatch: /mobile|layout/ },
+    // The sizes of an iPad in the browser that is installed. Safari itself is not covered.
+    { name: 'tablet', use: { ...devices['iPad (gen 7)'], defaultBrowserType: 'chromium' }, testMatch: /layout|loyalty|crm/ },
+    { name: 'tablet-wide', use: { ...devices['iPad (gen 7) landscape'], defaultBrowserType: 'chromium' }, testMatch: /layout/ },
   ],
   webServer: {
     command: [

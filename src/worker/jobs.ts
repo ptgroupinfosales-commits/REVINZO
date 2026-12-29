@@ -39,14 +39,14 @@ export async function runScheduledJobs(rawEnv: Env, provider: MessageProvider | 
     `SELECT id, sends, planned, hourly FROM (
        SELECT t.id, t.jobs_ran_at,
          t.sending_paused = 0 AND (
-           t.id IN (SELECT tenant_id FROM messages WHERE status = 'queued' AND next_attempt_at <= ?1)
-           OR t.id IN (SELECT tenant_id FROM messages WHERE status IN ('leased','dispatching') AND lease_until < ?1)
+           EXISTS (SELECT 1 FROM messages m WHERE m.tenant_id = t.id AND m.status = 'queued' AND m.next_attempt_at <= ?1)
+           OR EXISTS (SELECT 1 FROM messages m WHERE m.tenant_id = t.id AND m.status IN ('leased','dispatching') AND m.lease_until < ?1)
            OR t.id IN (SELECT tenant_id FROM campaigns WHERE status = 'scheduled' AND scheduled_at <= ?1)
            OR t.id IN (SELECT c.tenant_id FROM campaigns c WHERE c.status = 'sending' AND NOT EXISTS (
                 SELECT 1 FROM messages m WHERE m.tenant_id = c.tenant_id AND m.campaign_id = c.id AND m.status IN ('queued','leased','dispatching')))
          ) AS sends,
          (t.planned_at IS NULL OR t.planned_at <= ?2) AND (
-           (t.sending_paused = 0 AND t.id IN (SELECT tenant_id FROM care_rules WHERE enabled = 1))
+           (t.sending_paused = 0 AND EXISTS (SELECT 1 FROM care_rules r WHERE r.tenant_id = t.id AND r.enabled = 1))
            OR COALESCE(t.settings ->> '$.privacy.customerRetentionMonths', 0) > 0) AS planned,
          (t.hourly_ran_at IS NULL OR t.hourly_ran_at <= ?3) AS hourly
        FROM tenants t WHERE t.status = 'active')

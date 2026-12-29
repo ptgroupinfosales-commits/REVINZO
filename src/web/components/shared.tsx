@@ -57,6 +57,13 @@ export function FreshnessNotice({ freshness: f }: { freshness: Freshness }) {
   )
 }
 
+/** Figures are kept until something changes, so the page says from when they are. */
+export function CountedAt({ at }: { at: string }) {
+  const { t, dateTime } = useI18n()
+  const { business } = useBusiness()
+  return <p className="hint counted">{t('common.countedAt', { date: dateTime(at, business.timezone) })}</p>
+}
+
 export function ServiceRow({ service, onSaved }: { service: Catalog['services'][number]; onSaved: () => void }) {
   const { t } = useI18n()
   const [name, setName] = useState(service.name)

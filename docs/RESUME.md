@@ -15,15 +15,15 @@ merged). `git log -1` shows the latest commit. PRODUCTION does not exist.
 
 ## State on 29 December 2026
 
-- No half-finished code. Migrations 0001 to 0012 are applied locally and on TEST.
+- No half-finished code. Migrations 0001 to 0013 are applied locally and on TEST.
 - Test results are in TEST_PLAN. TEST holds 84 customers, 292 visits, 2 businesses and 4 users, unchanged by the migrations.
 - Restore points of the TEST database are kept by Cloudflare for 7 days on the Free plan. Restoring replaces the whole database, so only on the owner's word.
 - Loyalty and the two-step rule are off on TEST until an owner switches them on.
 
 ## Unfinished
 
-Nothing is half finished. Useful next, free of charge: a queue-free way to send more than 240 messages per minute, bounce handling for a real email
-provider, and fewer rows read by the reports.
+Nothing is half finished. Useful next, free of charge: bounce handling for a real email provider, a cheaper first count of the reports, and
+closing the small gap when two people reach a plan limit at the same moment.
 
 Not possible without an outside service or a decision of the owner: modules 4, 5, 6, 12, 14, 15, 16 and 22 for real (simulated under Settings → Upcoming
 features), prices and payment, real messages.
@@ -34,14 +34,14 @@ features), prices and payment, real messages.
 2. Renew the API token before 5 January 2027 if more deployments are needed. The running demo does not need it.
 3. Native speakers check the Vietnamese, Dutch and Slovak texts, account emails included.
 4. Review the pull request.
-5. Decide on the plans: names, limits, prices (*Plans* in PRODUCT_SPEC).
+5. Decide on the plans, prices and resellers: [COMMERCIAL_PLAN_VI.md](COMMERCIAL_PLAN_VI.md).
 6. Later, only by the owner's decision: Workers Paid (*Moving to Workers Paid* in DEPLOYMENT), a Brevo account with a verified sender, real email.
 
 ## How to continue
 
 1. `git fetch origin develop/revinzo-v1 && git checkout develop/revinzo-v1 && git pull`
 2. `npm install`, then `npm run check`, then `npm run test:e2e`. Not at the same time: both use `dist`.
-3. Read CLAUDE.md, KNOWN_ISSUES and ROADMAP, and start with the first unfinished item. A new migration gets number 0013; never edit an older one.
+3. Read CLAUDE.md, KNOWN_ISSUES and ROADMAP, and start with the first unfinished item. A new migration gets number 0014; never edit an older one.
 4. Before a migration on TEST: `npx wrangler d1 time-travel info DB --env test`, then `npx wrangler d1 migrations apply DB --env test --remote`.
 5. Deploying from a cloud session does not touch the secrets. Never print or replace `APP_SECRET` or `TEST_ACCESS_CODE`.
 

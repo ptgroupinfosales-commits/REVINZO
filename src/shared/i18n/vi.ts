@@ -962,6 +962,7 @@ export const vi: Dictionary = {
   'start.why.care': 'Lời cảm ơn hoặc lời nhắc sẽ được gửi mà bạn không cần làm gì thêm.',
   'start.why.loyalty': 'Điểm thưởng cho khách thêm lý do để quay lại.',
   'start.why.campaign': 'Bạn xem được danh sách người nhận trước khi gửi.',
+  'common.countedAt': 'Số liệu tính lúc {date}.',
   'platform.paused': 'Đang dừng gửi',
   'platform.suspend': 'Tạm khóa',
   'platform.activate': 'Mở lại',
