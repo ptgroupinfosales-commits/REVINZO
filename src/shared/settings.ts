@@ -47,6 +47,8 @@ export const settingsSchema = z.object({
       doubleOptIn: z.boolean().default(true),
     })
     .prefault({}),
+  /** Changed only through /business/two-step-rule, never together with the other settings. */
+  security: z.object({ requireTwoStep: z.boolean().default(false) }).prefault({}),
   contact: z
     .object({
       phone: z.string().trim().max(40).default(''),

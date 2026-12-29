@@ -205,3 +205,81 @@ describe('search', () => {
     expect(await find('%')).toEqual([])
   })
 })
+
+describe('two-step rule of a business', () => {
+  const rule = (c: Client, required: boolean, extra = {}) => c.put('/business/two-step-rule', { required, ...extra })
+
+  it('closes the business for everyone without it, and only that business', async () => {
+    const b = await createBusiness()
+    const other = await createBusiness()
+    const staff = await addMember(b, 'staff')
+    const manager = await addMember(b, 'manager')
+    expectCode(await rule(manager, true), 403, 'forbidden')
+    // Otherwise the owner would be the first one locked out.
+    expectCode(await rule(b.owner, true), 409, 'two_step_own_first')
+    const { recoveryCodes } = await withTwoStep(b)
+    await b.owner.ok('PUT', '/business/two-step-rule', { required: true })
+
+    for (const path of ['/customers', '/business/catalog', '/growth/overview']) expectCode(await manager.get(path), 403, 'two_step_needed')
+    expectCode(await staff.post('/customers', { firstName: 'X' }), 403, 'two_step_needed')
+    expect((await staff.ok('GET', '/auth/me')).business.twoStepNeeded).toBe(true)
+    expect((await manager.ok('GET', '/auth/businesses')).businesses[0].figures).toBeNull()
+    expect((await b.owner.get('/customers')).status).toBe(200)
+    expect((await other.owner.get('/customers')).status).toBe(200)
+    expect((await other.owner.ok('GET', '/business/security')).required).toBe(false)
+
+    // The way in stays open: with two-step sign-in the same person works again, and cannot switch it off.
+    await env.DB.prepare('UPDATE users SET email_verified_at = ? WHERE email = ?').bind(new Date().toISOString(), await emailOf(manager)).run()
+    const own = await withTwoStep({ owner: manager, id: b.id })
+    expect((await manager.get('/customers')).status).toBe(200)
+    expectCode(await manager.post('/auth/two-step/disable', { password: PASSWORD, code: own.recoveryCodes[0] }), 409, 'two_step_business')
+
+    // Weakening it needs the password and a code.
+    expect((await rule(b.owner, false)).status).toBe(422)
+    expectCode(await rule(b.owner, false, { password: PASSWORD }), 403, 'code_required')
+    expectCode(await staff.get('/customers'), 403, 'two_step_needed')
+    await b.owner.ok('PUT', '/business/two-step-rule', { required: false, password: PASSWORD, code: recoveryCodes[0] })
+    expect((await staff.get('/customers')).status).toBe(200)
+    await manager.ok('POST', '/auth/two-step/disable', { password: PASSWORD, code: own.recoveryCodes[1] })
+  })
+
+  it('cannot be switched through the general settings', async () => {
+    const b = await createBusiness()
+    const { settings } = await b.owner.ok('GET', '/business/settings')
+    expect((await b.owner.ok('PUT', '/business/settings', { ...settings, security: { requireTwoStep: true } })).settings.security.requireTwoStep).toBe(false)
+    expect((await b.owner.ok('GET', '/business/security')).required).toBe(false)
+    await withTwoStep(b)
+    await b.owner.ok('PUT', '/business/two-step-rule', { required: true })
+    // A page that was open since before the change saves its old copy.
+    await b.owner.ok('PUT', '/business/settings', { ...settings, retention: { ...settings.retention, leadDays: 7 } })
+    expect((await b.owner.ok('GET', '/business/settings')).settings).toMatchObject({ retention: { leadDays: 7 }, security: { requireTwoStep: true } })
+  })
+
+  it('shows the owner security events of the own team only', async () => {
+    const [a, b] = [await createBusiness(), await createBusiness()]
+    const manager = await addMember(a, 'manager')
+    const email = await emailOf(manager)
+    for (let i = 0; i < 2; i++) expectCode(await login(email, undefined, 'wrong-password'), 401, 'invalid_credentials')
+    await login('nobody@example.com', undefined, 'wrong-password')
+    await withTwoStep(b)
+    expectCode(await login(await emailOf(b.owner)), 401, 'code_required')
+
+    type Security = { members: { name: string; twoStep: boolean }[]; events: { action: string }[]; failedSignIns: { name: string; count: number }[] }
+    const read = (c: Client) => c.ok('GET', '/business/security') as Promise<Security>
+    let mine = await read(a.owner)
+    // Written after the answer, so that the time it takes does not tell whether an account exists.
+    for (let i = 0; i < 100 && (mine.failedSignIns[0]?.count ?? 0) < 2; i++) {
+      await new Promise((r) => setTimeout(r, 10))
+      mine = await read(a.owner)
+    }
+    expect(mine.failedSignIns).toMatchObject([{ name: 'Test manager', count: 2 }])
+    expect(mine.events.map((e) => e.action)).toEqual(expect.arrayContaining(['team.joined', 'team.invited']))
+    expect(mine.events.map((e) => e.action)).not.toContain('user.two_step_on')
+    expect(mine.members).toHaveLength(2)
+    const theirs = await read(b.owner)
+    expect(theirs.failedSignIns).toEqual([])
+    expect(theirs.events.map((e) => e.action)).toContain('user.two_step_on')
+    expect(theirs.members).toMatchObject([{ twoStep: true }])
+    expectCode(await manager.get('/business/security'), 403, 'forbidden')
+  })
+})

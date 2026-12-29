@@ -25,6 +25,9 @@
 - The first business you sign in to is your oldest one.
 - Someone can block an account for 15 minutes with ten wrong passwords.
 - Light theme only.
+- When a business requires two-step sign-in, someone who came through an invitation must confirm their email address first. On TEST that email
+  is simulated and cannot be opened there, so require it on TEST only when everyone already uses it.
+- Security events are shown in the app. No message is sent about them.
 - Points are counted when someone looks at them, so there is no job for it. Points do not expire.
 - Visits before the loyalty program started, or while it was off, earn nothing.
 - Points already spent stay spent when the visit behind them is corrected; the balance can then be below zero.

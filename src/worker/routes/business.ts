@@ -25,7 +25,8 @@ business.put('/settings', allow('settings.write'), async (c) => {
   const settings = await readBody(c, settingsSchema)
   const t = c.get('tenant')
   await c.env.DB.batch([
-    c.env.DB.prepare('UPDATE tenants SET settings = ?, updated_at = ? WHERE id = ?').bind(JSON.stringify(settings), new Date().toISOString(), t.id),
+    // An old tab must not switch the two-step rule: that part always stays as it is stored.
+    c.env.DB.prepare(`UPDATE tenants SET settings = json_set(?, '$.security', json(COALESCE(json_extract(settings, '$.security'), '{}'))), updated_at = ? WHERE id = ?`).bind(JSON.stringify(settings), new Date().toISOString(), t.id),
     auditStatement(c.env.DB, {
       tenantId: t.id,
       actorId: c.get('user').id,
@@ -38,7 +39,7 @@ business.put('/settings', allow('settings.write'), async (c) => {
       },
     }),
   ])
-  return c.json({ settings })
+  return c.json({ settings: { ...settings, security: t.settings.security } })
 })
 
 business.put('/profile', allow('settings.write'), async (c) => {
@@ -172,6 +173,61 @@ business.delete('/team/:userId', allow('team.manage'), async (c) => {
   const r = await c.env.DB.prepare(`DELETE FROM memberships WHERE tenant_id = ?1 AND user_id = ?2 AND ${notLastOwner}`).bind(t, userId).run()
   if (r.meta.changes === 0) throw new ApiError(409, 'last_owner')
   await auditStatement(c.env.DB, { tenantId: t, actorId: c.get('user').id, action: 'team.removed', targetType: 'user', targetId: userId }).run()
+  return c.json({ ok: true })
+})
+
+// --- Security ---
+
+const SECURITY_DAYS = 30
+/** Of the business itself. */
+const BUSINESS_EVENTS = ['security.two_step_required', 'security.two_step_optional', 'team.invited', 'team.joined', 'team.removed', 'team.role_changed', 'customers.exported', 'customer.data_exported', 'customer.erased', 'sending.stopped', 'sending.resumed']
+/** Of the account of a team member, from the day they joined. */
+const ACCOUNT_EVENTS = ['user.password_changed', 'user.password_reset', 'user.two_step_on', 'user.two_step_off', 'user.two_step_recovered', 'user.recovery_started']
+
+business.get('/security', allow('audit.read'), async (c) => {
+  const t = c.get('tenant')
+  const since = new Date(Date.now() - SECURITY_DAYS * DAY_MS).toISOString()
+  const [members, events, failed] = await c.env.DB.batch<Record<string, unknown>>([
+    c.env.DB.prepare('SELECT u.id, u.name, m.role, u.totp_enabled_at IS NOT NULL AS twoStep FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.tenant_id = ? ORDER BY twoStep, u.name').bind(t.id),
+    c.env.DB.prepare(
+      `SELECT * FROM (
+         SELECT a.id, a.action, a.actor_type AS actorType, u.name AS actorName, a.created_at AS createdAt FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_user_id AND a.actor_type = 'user'
+         WHERE a.tenant_id = ?1 AND a.created_at > ?2 AND a.action IN (SELECT value FROM json_each(?3))
+         UNION ALL
+         SELECT a.id, a.action, a.actor_type, u.name, a.created_at FROM audit_logs a JOIN memberships m ON m.tenant_id = ?1 AND m.user_id = a.actor_user_id JOIN users u ON u.id = m.user_id
+         WHERE a.tenant_id IS NULL AND a.created_at > ?2 AND a.created_at >= m.created_at AND a.action IN (SELECT value FROM json_each(?4))
+       ) ORDER BY createdAt DESC LIMIT 50`,
+    ).bind(t.id, since, JSON.stringify(BUSINESS_EVENTS), JSON.stringify(ACCOUNT_EVENTS)),
+    // Counted per person: a guessing campaign must not push everything else out of the list.
+    c.env.DB.prepare(
+      `SELECT u.id, u.name, COUNT(*) AS count, MAX(a.created_at) AS lastAt FROM audit_logs a JOIN memberships m ON m.tenant_id = ?1 AND m.user_id = a.actor_user_id JOIN users u ON u.id = m.user_id
+       WHERE a.tenant_id IS NULL AND a.created_at > ?2 AND a.created_at >= m.created_at AND a.action = 'user.sign_in_failed' GROUP BY u.id ORDER BY count DESC`,
+    ).bind(t.id, since),
+  ])
+  return c.json({
+    periodDays: SECURITY_DAYS,
+    required: t.settings.security.requireTwoStep,
+    members: members!.results.map((m) => ({ ...m, twoStep: m.twoStep === 1 })),
+    events: events!.results,
+    failedSignIns: failed!.results,
+  })
+})
+
+/** Whoever switches it on must already use it. Switching it off asks for the password and a code. */
+business.put('/two-step-rule', allow('settings.write'), async (c) => {
+  const body = await readBody(c, z.discriminatedUnion('required', [z.object({ required: z.literal(true) }), reauthSchema.extend({ required: z.literal(false) })]))
+  const t = c.get('tenant')
+  const user = c.get('user')
+  if (body.required) {
+    if (!user.twoStep) throw new ApiError(409, 'two_step_own_first')
+  } else {
+    await rateLimit(c, 'password', user.id, 10, 900)
+    await reauthenticate(c.env, user.id, body)
+  }
+  await c.env.DB.batch([
+    c.env.DB.prepare(`UPDATE tenants SET settings = json_set(settings, '$.security', json(?)), updated_at = ? WHERE id = ?`).bind(JSON.stringify({ requireTwoStep: body.required }), new Date().toISOString(), t.id),
+    auditStatement(c.env.DB, { tenantId: t.id, actorId: user.id, action: body.required ? 'security.two_step_required' : 'security.two_step_optional' }),
+  ])
   return c.json({ ok: true })
 })
 

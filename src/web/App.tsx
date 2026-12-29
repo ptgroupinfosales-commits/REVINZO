@@ -46,6 +46,7 @@ const BusinessesPage = lazy(() => import('./pages/BusinessesPage').then((m) => (
 const CardPage = lazy(() => import('./pages/PublicPages').then((m) => ({ default: m.CardPage })))
 const QrPage = lazy(() => import('./pages/QrPage').then((m) => ({ default: m.QrPage })))
 const SettingsPage = lazy(() => import('./pages/SettingsPages').then((m) => ({ default: m.SettingsPage })))
+const TwoStepNeededPage = lazy(() => import('./pages/SecurityPage').then((m) => ({ default: m.TwoStepNeededPage })))
 const PlatformPage = lazy(() => import('./pages/PlatformPage').then((m) => ({ default: m.PlatformPage })))
 
 const Loading = () => {
@@ -97,6 +98,7 @@ function Gate({ need }: { need: 'guest' | 'business' | 'platform' }) {
       </div>
     )
   }
+  if (me.business.twoStepNeeded) return <Suspense fallback={<Loading />}><TwoStepNeededPage /></Suspense>
   // A different business is a different app: remount everything.
   return <Shell key={me.business.id} />
 }

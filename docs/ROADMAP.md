@@ -24,7 +24,7 @@
 | 17 | Consent Center | Available | Consent, evidence, confirmation by email, suppression, limits | – | 1 |
 | 18 | Analytics | Available | Overview, monthly report, return by service and team member, comparison group per campaign | – | 1 |
 | 19 | Smart Sync | Partial | CSV, demo adapter | Real booking system API | 1 |
-| 20 | Security Control | Partial | Audit log, emergency stop, two-step sign-in (mandatory for platform administrators), account recovery, device list, business deletion | Alerts, a mandatory setting per business | – |
+| 20 | Security Control | Available | Audit log, security events, two-step sign-in (mandatory for platform administrators, by choice for a business), account recovery, device list, emergency stop, business deletion | – | – |
 | 21 | SaaS Management | Partial | Several businesses per person, modules, suspension | Plans and billing | – |
 | 22 | White Label | Planned | – | Own brand and domain, resellers | 21 |
 

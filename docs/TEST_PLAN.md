@@ -57,6 +57,7 @@ Files are in `test/integration` unless they start with `e2e` or `test/unit`.
 | Sign-up, password reset, recovery, confirmed address | `account-email`; `e2e/account` |
 | Confirmed consent, opt-outs, merged profiles | `consent-confirmation`; `e2e/account` |
 | Access to TEST, cookies, no simulated mailbox in production | `hosted` |
+| Two-step rule of a business, security events | `security`; `e2e/account` |
 | Points ledger, spending at the same moment, referral limits, card page, separation of businesses | `loyalty`; `e2e/loyalty` |
 | Come-back and birthday messages, comparison group, reports, feedback follow-up, several businesses | `growth-tools`; `test/unit/experiment`; `e2e/loyalty` |
 | Brevo adapter with invented answers, email texts, IPv6 limits | `test/unit/email` |

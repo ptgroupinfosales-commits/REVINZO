@@ -26,6 +26,8 @@ export interface Me {
     sendingPaused: boolean
     sendingPausedByBusiness: boolean
     freshness: Freshness
+    /** The business asks for two-step sign-in and this person has not set it up. */
+    twoStepNeeded: boolean
   }
 }
 

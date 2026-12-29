@@ -134,6 +134,43 @@ test('a platform administrator sets up two-step sign-in before anything else', a
   await expect(page.getByRole('button', { name: 'Turn off' })).toHaveCount(0)
 })
 
+test('an owner requires two-step sign-in and a team member sets it up', async ({ page, browser }) => {
+  await newBusiness(page)
+  await page.goto('/settings/security')
+  await expect(page.getByRole('button', { name: 'Require for everyone' })).toBeDisabled()
+  const { secret } = await api<{ secret: string }>(page, 'POST', '/auth/two-step/setup', { password: PASSWORD })
+  await api(page, 'POST', '/auth/two-step/enable', { code: await totpCode(secret, Math.floor(Date.now() / 30_000)) })
+
+  const email = `staff-${unique()}@example.com`
+  const { url } = await api<{ url: string }>(page, 'POST', '/business/team/invitations', { email, role: 'staff' })
+  const context = await browser.newContext({ locale: 'en-GB' })
+  const staff = await context.newPage()
+  await api(staff, 'POST', '/auth/invitations/accept', { token: url.split('/').at(-1), name: 'Sam', password: PASSWORD, language: 'en' })
+
+  await page.reload()
+  await page.getByRole('button', { name: 'Require for everyone' }).click()
+  await expect(page.getByRole('dialog').getByText('Team members without it: 1.')).toBeVisible()
+  await page.getByRole('dialog').getByRole('button', { name: 'Require for everyone' }).click()
+  await expect(page.getByText('Required', { exact: true })).toBeVisible()
+  await expect(page.getByText('Two-step sign-in required')).toBeVisible()
+
+  await staff.goto('/customers')
+  await expect(staff.getByText('requires two-step sign-in. Set it up here to continue.')).toBeVisible()
+  await staff.goto(await mailLink(staff, email, 'verify-email'))
+  await staff.getByRole('button', { name: 'Confirm' }).click()
+  await expect(staff.getByRole('button', { name: 'Confirm' })).toHaveCount(0)
+  await staff.goto('/customers')
+  await staff.getByRole('button', { name: 'Set up' }).click()
+  await staff.getByRole('dialog').getByLabel('Password').fill(PASSWORD)
+  await staff.getByRole('dialog').getByRole('button', { name: 'Set up' }).click()
+  const key = (await staff.locator('code').first().textContent())!
+  await staff.getByRole('textbox', { name: 'Code' }).fill(await totpCode(key, Math.floor(Date.now() / 30_000)))
+  await staff.getByRole('button', { name: 'Turn on' }).click()
+  await staff.getByRole('button', { name: 'I saved the codes' }).click()
+  await expect(staff.getByRole('heading', { name: 'Customers' })).toBeVisible()
+  await context.close()
+})
+
 for (const [when, file] of [['the texts', /assets\/en-.*\.js/], ['a page', /assets\/AuthPages-.*\.js/]] as const)
   test(`recovers when ${when} did not load because a new version just went live`, async ({ page }) => {
     let failed = 0

@@ -35,7 +35,7 @@ export const MODULES = {
   consent: { number: 17, name: 'Consent Center', status: 'available', dependsOn: ['crm'], core: true },
   analytics: { number: 18, name: 'Analytics', status: 'available', dependsOn: ['crm'] },
   sync: { number: 19, name: 'Smart Sync', status: 'partial', dependsOn: ['crm'] },
-  security: { number: 20, name: 'Security Control', status: 'partial', dependsOn: [], core: true },
+  security: { number: 20, name: 'Security Control', status: 'available', dependsOn: [], core: true },
   saas: { number: 21, name: 'SaaS Management', status: 'partial', dependsOn: [], core: true },
   whitelabel: { number: 22, name: 'White Label', status: 'planned', dependsOn: ['saas'] },
 } as const satisfies Record<string, ModuleDefinition>

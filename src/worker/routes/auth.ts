@@ -87,7 +87,13 @@ auth.post('/login', async (c) => {
   // Counts per account as well, so many addresses cannot share one guessing campaign.
   await rateLimit(c, 'login-account', email, 10, 900)
   const account = await c.env.DB.prepare(`SELECT ${ACCOUNT_COLUMNS} FROM users WHERE email = ?`).bind(email).first<AccountRow>()
-  const user = await proveIdentity(c.env, account, body.password, body.code)
+  const user = await proveIdentity(c.env, account, body.password, body.code).catch((error: unknown) => {
+    // Not for a code that is only still missing: that is the normal first step.
+    if (account && error instanceof ApiError && error.code !== 'code_required') {
+      inBackground(c, () => auditStatement(c.env.DB, { tenantId: null, actorId: account.id, action: 'user.sign_in_failed' }).run())
+    }
+    throw error
+  })
   // Whoever has the second step does not need to recover it. This also stops someone else's request.
   if (user.totp_enabled_at) await cancelRecovery(c.env, user.id).run()
   const membership = await c.env.DB.prepare(
@@ -138,6 +144,7 @@ auth.get('/me', requireUser, async (c) => {
             sendingPaused: await isSendingPaused(c.env, tenant.id),
             sendingPausedByBusiness: tenant.sendingPaused,
             freshness: await loadFreshness(c.env, tenant, new Date()),
+            twoStepNeeded: tenant.settings.security.requireTwoStep && !user.twoStep,
             messageProvider: { key: 'mock', simulated: true },
           }
         : null,
@@ -149,7 +156,7 @@ auth.get('/businesses', requireUser, async (c) => {
   const now = Date.now()
   const ago = (days: number) => new Date(now - days * DAY_MS).toISOString()
   const { results } = await c.env.DB.prepare(
-    `SELECT t.id, t.name, m.role, t.status, CASE WHEN m.role <> 'staff' AND t.status = 'active' THEN json_object(
+    `SELECT t.id, t.name, m.role, t.status, CASE WHEN m.role <> 'staff' AND t.status = 'active' AND (?5 = 1 OR COALESCE(json_extract(t.settings, '$.security.requireTwoStep'), 0) = 0) THEN json_object(
          'customers', (SELECT COUNT(*) FROM customers x WHERE x.tenant_id = t.id),
          'visits', (SELECT COUNT(*) FROM appointments a WHERE a.tenant_id = t.id AND a.status = 'completed' AND a.start_at > ?2 AND a.start_at <= ?4),
          'visitsPrevious', (SELECT COUNT(*) FROM appointments a WHERE a.tenant_id = t.id AND a.status = 'completed' AND a.start_at > ?3 AND a.start_at <= ?2),
@@ -159,7 +166,7 @@ auth.get('/businesses', requireUser, async (c) => {
          'sendingPaused', t.sending_paused) END AS figures
      FROM memberships m JOIN tenants t ON t.id = m.tenant_id WHERE m.user_id = ?1 ORDER BY t.name LIMIT 50`,
   )
-    .bind(c.get('user').id, ago(30), ago(60), new Date(now).toISOString())
+    .bind(c.get('user').id, ago(30), ago(60), new Date(now).toISOString(), c.get('user').twoStep ? 1 : 0)
     .all<{ id: string; name: string; role: Role; status: string; figures: string | null }>()
   return c.json({ periodDays: 30, businesses: results.map((r) => ({ ...r, figures: r.figures ? (JSON.parse(r.figures) as unknown) : null })) })
 })
@@ -398,6 +405,12 @@ auth.post('/two-step/disable', requireUser, async (c) => {
   const body = await readBody(c, reauthSchema)
   const user = c.get('user')
   if (user.isPlatformAdmin) throw new ApiError(409, 'two_step_required')
+  const needed = await c.env.DB.prepare(
+    `SELECT 1 FROM memberships m JOIN tenants t ON t.id = m.tenant_id WHERE m.user_id = ? AND json_extract(t.settings, '$.security.requireTwoStep') = 1 LIMIT 1`,
+  )
+    .bind(user.id)
+    .first()
+  if (needed) throw new ApiError(409, 'two_step_business')
   await rateLimit(c, 'password', user.id, 10, 900)
   await reauthenticate(c.env, user.id, body)
   await c.env.DB.batch([

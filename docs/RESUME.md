@@ -26,7 +26,7 @@ merged). `git log -1` shows the latest commit. PRODUCTION does not exist.
 
 In this order. Each step: code, texts in four languages, tests, documents, commit, push, then TEST.
 
-1. Security Control (20): a setting that makes two-step sign-in mandatory for the team of one business; an overview of security events for the owner.
+1. ~~Security Control (20): two-step sign-in mandatory for a team, security events.~~ Built.
 2. Smart Loyalty (10): replace the link of a loyalty card that was passed on by mistake; optional expiry of points.
 3. Smart Feedback (8): prepare an answer to the customer, sent through `services/delivery.ts` and simulated.
 4. Store the return status when a business grows beyond about 10,000 customers; see KNOWN_ISSUES, *Scale*.

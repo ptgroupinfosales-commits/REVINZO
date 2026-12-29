@@ -8,6 +8,7 @@ import { ServiceRow, FreshnessNotice } from '../components/shared'
 import { CloseBusinessCard, SecurityCards } from '../components/security'
 import { SignOut } from '../components/Shell'
 import { Badge, Button, ButtonLink, Card, Check, Confirm, ErrorNotice, Load, Notice, PageHead, SelectField, TextArea, TextField } from '../components/ui'
+import { BusinessSecurity } from './SecurityPage'
 import { api } from '../lib/api'
 import { useAction, useApi } from '../lib/hooks'
 import { LANGUAGE_NAMES, useI18n } from '../lib/i18n'
@@ -21,6 +22,7 @@ const SECTIONS: { key: string; label: MessageKey; permission?: Permission; page:
   { key: 'sync', label: 'settings.sync', permission: 'sync.read', page: () => <SyncSettings /> },
   { key: 'privacy', label: 'settings.privacy', permission: 'settings.write', page: () => <PrivacySettings /> },
   { key: 'team', label: 'settings.team', permission: 'team.manage', page: () => <TeamSettings /> },
+  { key: 'security', label: 'settings.security', permission: 'audit.read', page: () => <BusinessSecurity /> },
   { key: 'modules', label: 'settings.modules', permission: 'settings.read', page: () => <ModulesSettings /> },
   { key: 'audit', label: 'settings.audit', permission: 'audit.read', page: () => <AuditSettings /> },
   { key: 'account', label: 'settings.account', page: () => <AccountSettings /> },
