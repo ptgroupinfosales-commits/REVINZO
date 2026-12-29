@@ -14,6 +14,13 @@ merged). `git log -1` shows the latest commit. PRODUCTION does not exist.
 | Prices and resellers, in Vietnamese | [COMMERCIAL_PLAN_VI.md](COMMERCIAL_PLAN_VI.md) |
 | Measurements and the Free plan | [CLOUDFLARE_LIMITS.md](CLOUDFLARE_LIMITS.md) |
 
+## Paused on the owner's request
+
+Development is paused since 29 December 2026 and nothing was in progress. Continue only when the owner asks. Until then: no deployment, no paid service, and
+**no administrator rights for anyone on TEST** (the owner was asked about `owner@example.com` and said not to grant them now).
+
+First steps after the pause: ask the owner whether and which account becomes platform administrator, then continue with *Unfinished* below.
+
 ## State on 29 December 2026
 
 - No half-finished code. Migrations 0001 to 0014 are applied locally and on TEST.
