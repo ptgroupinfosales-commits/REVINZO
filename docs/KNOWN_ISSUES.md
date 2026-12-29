@@ -34,7 +34,7 @@
 ## Not verified
 
 - Vietnamese, Dutch and Slovak texts were written by an AI and have not been checked by native speakers.
-- Nothing has run on hosted Cloudflare. All measurements come from a development machine.
+- The app has not run on hosted Cloudflare; only the TEST database exists there. All measurements come from a development machine.
 - Accessibility was built in (labels, keyboard, contrast) and is checked automatically with axe, but not tested with assistive technology.
 
 ## Project

@@ -24,6 +24,7 @@
     "test-env:check": "node scripts/check-test-env.mjs",
     "test-env:dry-run": "npm run build && wrangler deploy --env test --dry-run",
     "test-env:deploy": "npm run test-env:check && npm run check && wrangler deploy --env test",
+    "test-env:deploy-bundled": "npm run test-env:check && npm run check && node scripts/deploy-test-bundled.mjs",
     "check": "npm run typecheck && npm run lint && npm run test && npm run build"
   },
   "dependencies": {

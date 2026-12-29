@@ -8,7 +8,8 @@
 | 2026-12-28 | Scalable job, merging, two-step sign-in, business deletion, accessibility checks; see MORNING_REPORT | Done |
 | 2026-12-28 | V1.1 code: email confirmation, password reset, double opt-in, Brevo adapter (simulated), limits per Cloudflare plan, TEST access code | Done, local only |
 | 2026-12-29 | V1.1 documentation and Vietnamese report | Done |
-| – | TEST environment on Cloudflare | Waiting for the account |
+| 2026-12-29 | TEST database on Cloudflare, address, configuration | Done |
+| – | TEST Worker | Waiting for Workers Paid |
 | – | Review of the pull request by the owner | Waiting |
 
 **V1.1: built and tested, local only.** Test results are in TEST_PLAN, open points in KNOWN_ISSUES. To continue, start with

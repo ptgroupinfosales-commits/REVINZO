@@ -1,6 +1,6 @@
 # Báo cáo REVINZO V1.1 — 29/12/2026
 
-V1.1 đã xây dựng và kiểm thử xong trên máy cục bộ. **Chưa triển khai gì lên Cloudflare, chưa gửi email thật, chưa merge vào `main`.** ABOOKBEAUTY và
+V1.1 đã xây dựng và kiểm thử xong trên máy cục bộ. **Cơ sở dữ liệu TEST đã được tạo (trống), nhưng Worker chưa được triển khai vì tài khoản còn ở gói Free; chưa gửi email thật, chưa merge vào `main`.** ABOOKBEAUTY và
 Smart Publish không bị động đến.
 
 ## Đã hoàn thành
@@ -53,8 +53,8 @@ Việc rà soát do chính bên phát triển (một AI) thực hiện. **Đây 
 
 ## Cần bạn thực hiện
 
-1. Tạo tài khoản Cloudflare riêng cho REVINZO và API token chỉ có quyền *Workers Scripts: Edit* và *D1: Edit*.
-2. Tự bật Workers Paid trong tài khoản đó.
+1. Đã xong: tài khoản Cloudflare riêng và API token (hết hạn 05/01/2027).
+2. **Tự bật Workers Paid** trong tài khoản `REVINZO-TEST`.
 3. Sau này: tài khoản Brevo và địa chỉ người gửi đã xác minh.
 4. Xem Pull Request.
 

@@ -1,6 +1,17 @@
 # Deployment
 
-**Nothing has been created or deployed.** The steps for TEST are prepared but **have not been run**, except the dry-run.
+**No Worker is deployed.** State of TEST on 29 December 2026, in the separate account `REVINZO-TEST`:
+
+| Step | State |
+| --- | --- |
+| Account holds nothing but REVINZO, token works (ends 5 January 2027) | Checked |
+| Address `https://revinzo-test.revinzo.workers.dev` | Name reserved |
+| Database `revinzo-test-db`, Western Europe | Created, migrations 0001 to 0007 applied, no data |
+| Workers Paid | **Not active.** Cloudflare refused the deployment with code 100328 |
+| Worker `revinzo-test`, its secrets | Not created |
+
+`limits.cpu_ms` in `env.test` makes sure of this: Cloudflare accepts it on a paid plan only, so TEST cannot go live where signing in would
+fail.
 
 | | Local | TEST | PRODUCTION |
 | --- | --- | --- | --- |
@@ -37,7 +48,7 @@ Never in the repository, in a chat or on GitHub. Use different values for PRODUC
 npx wrangler d1 create revinzo-test-db
 ```
 
-Put the database id and the address (`PUBLIC_ORIGIN`, `https://revinzo-test.<name>.workers.dev`) in `wrangler.jsonc` under `env.test`. `WORKER_PLAN`
+Done on 29 December 2026: the database id and the address (`PUBLIC_ORIGIN`) are in `wrangler.jsonc` under `env.test`. `WORKER_PLAN`
 is `paid`; set it to `free` if the plan is not active. Then check. This only reads, and stops when the account holds anything other than REVINZO:
 
 ```bash
@@ -60,6 +71,15 @@ npx wrangler secret put TEST_ACCESS_CODE --env test
 
 ```bash
 npm run test-env:deploy
+```
+
+**In a cloud session** where the token is a network secret, use the command below. Uploading static files needs a temporary token of
+Cloudflare, which is replaced there, and fails with 401. This variant puts the web app inside the Worker; content and headers were
+compared locally and are the same. Commands there also need `NODE_USE_ENV_PROXY=1`, the account id in `CLOUDFLARE_ACCOUNT_ID` and any
+placeholder in `CLOUDFLARE_API_TOKEN`.
+
+```bash
+npm run test-env:deploy-bundled
 ```
 
 ### First account

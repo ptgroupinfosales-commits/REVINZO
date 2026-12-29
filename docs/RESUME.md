@@ -3,7 +3,7 @@
 State on 29 December 2026. Branch `develop/revinzo-v1`, pull request <https://github.com/ptgroupinfosales-commits/REVINZO/pull/1> (open, not
 merged). `git log -1` shows the latest commit. Nothing is deployed.
 
-**V1.1 is built, tested and documented. What remains needs the owner.**
+**V1.1 is built, tested and documented. The TEST database exists; the Worker waits for Workers Paid.** Details in [DEPLOYMENT.md](DEPLOYMENT.md).
 
 | | Where |
 | --- | --- |
@@ -14,17 +14,16 @@ merged). `git log -1` shows the latest commit. Nothing is deployed.
 
 ## Exact next steps
 
-1. Owner: create the separate Cloudflare account and the API token; see *What the owner prepares* in [DEPLOYMENT.md](DEPLOYMENT.md).
-2. Owner: switch on Workers Paid in that account (chosen for TEST on 29 December 2026; `WORKER_PLAN` is already `paid` there).
-3. With approval: follow *TEST, step by step* in DEPLOYMENT. Then compare the hosted processor time with CLOUDFLARE_LIMITS.
+1. Done: separate Cloudflare account and API token (ends 5 January 2027).
+2. **Owner: switch on Workers Paid in that account** (chosen for TEST on 29 December 2026; `WORKER_PLAN` is already `paid` there).
+3. Then: set the two secrets and deploy with `npm run test-env:deploy-bundled` (approved by the owner for TEST once the plan supports it). Then compare the hosted processor time with CLOUDFLARE_LIMITS.
 4. Owner: Brevo account and verified sender. Real email needs separate approval.
 5. Native speakers check the Vietnamese, Dutch and Slovak texts, account emails included.
 6. Owner reviews the pull request.
 
 ## Cloud sessions of Claude Code
 
-A personal environment named **REVINZO** exists since 29 December 2026 and can reach `api.cloudflare.com`. It has no token yet; one could not be saved from the
-session. The owner adds it in the settings of that environment, under *Network secrets*: host `api.cloudflare.com`, type bearer. Commands then need
-`NODE_USE_ENV_PROXY=1` and any placeholder in `CLOUDFLARE_API_TOKEN`, because the proxy fills in the real token. Not tried yet.
+A personal environment named **REVINZO** exists since 29 December 2026 and can reach `api.cloudflare.com`. The token is stored there as a
+network secret and works. To open TEST from a session, `revinzo-test.revinzo.workers.dev` must be allowed there too.
 
 Before any new work: `npm install`, `npm run check`, `npm run test:e2e`. Never merge into `main` or deploy production without the owner.
