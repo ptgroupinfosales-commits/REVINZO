@@ -23,4 +23,34 @@ describe('translations', () => {
     const technical = ['bad_origin', 'invalid_json', 'json_required']
     expect([...new Set(codes)].filter((c) => !technical.includes(c) && !(`error.${c}` in en))).toEqual([])
   })
+  it('leaves no text in English by accident', () => {
+    // The same word in both languages, or a name.
+    const same = [
+      'field.email', 'field.status', 'field.website', 'businessType.barbershop', 'businessType.restaurant', 'channel.email', 'channel.sms',
+      'channel.whatsapp', 'role.manager', 'overview.week', 'consentSource.qr_checkin', 'privacy.title', 'import.title', 'feedback.title', 'qr.published',
+      'qr.hidden', 'qr.checkins', 'settings.privacy', 'settings.team', 'settings.modules', 'twoStep.code', 'syncMode.abookbeauty_mock',
+      'actor.platform_admin', 'platform.title',
+    ]
+    for (const language of LANGUAGES.filter((l) => l !== 'en')) {
+      const dict = dictionaries[language] as Record<string, string>
+      expect(Object.keys(en).filter((k) => dict[k] === (en as Record<string, string>)[k] && !same.includes(k)), language).toEqual([])
+    }
+  })
+  it('keeps every visible text out of the components', async () => {
+    const { readdirSync, readFileSync } = await import('node:fs')
+    const ts = (await import('typescript')).default
+    const found: string[] = []
+    for (const f of readdirSync('src/web', { recursive: true, encoding: 'utf8' }).filter((x) => x.endsWith('.tsx'))) {
+      const visit = (n: import('typescript').Node): void => {
+        const text =
+          ts.isJsxText(n) ? n.text
+          : ts.isJsxAttribute(n) && n.initializer && ts.isStringLiteral(n.initializer) && /^(aria-label|title|placeholder|alt|label|hint)$/.test(n.name.getText()) ? n.initializer.text
+          : ''
+        if (/\p{L}/u.test(text) && !/^(REVINZO|REVINZO by PT-GROUP|by PT-GROUP|https:\/\/)$/.test(text.trim())) found.push(`${f}: ${text.trim()}`)
+        ts.forEachChild(n, visit)
+      }
+      visit(ts.createSourceFile(f, readFileSync(`src/web/${f}`, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX))
+    }
+    expect(found).toEqual([])
+  })
 })

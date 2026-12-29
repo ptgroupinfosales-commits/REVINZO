@@ -10,6 +10,7 @@ import { SessionProvider } from './lib/session'
 import './styles.css'
 
 const language = initialLanguage()
+document.documentElement.lang = language
 const dict = await loadDictionary(language)
 
 createRoot(document.getElementById('root')!).render(

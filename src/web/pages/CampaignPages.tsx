@@ -48,7 +48,7 @@ export function CampaignsPage() {
       <Load {...data}>
         {(d) =>
           d.campaigns.length === 0 ? (
-            <Empty>{t('campaign.none')}</Empty>
+            <Empty action={<ButtonLink to="/growth" variant="secondary">{t('growth.contact')}</ButtonLink>}>{t('campaign.none')}</Empty>
           ) : (
             <ul className="list">
               {d.campaigns.map((c) => (
@@ -246,6 +246,7 @@ function CampaignEditor({ id, initial, templates, segments, onSaved }: { id?: st
                 </ul>
               )}
               <div className="message" lang={result.message.language}>
+                <small>{LANGUAGE_NAMES[result.message.language]}</small>
                 {draft.channel === 'email' && <strong>{result.message.subject}</strong>}
                 {result.message.body}
               </div>

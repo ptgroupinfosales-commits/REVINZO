@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router'
 import { CARE_KINDS } from '../../shared/constants'
 import { noRules } from '../../shared/domain/segment-defaults'
 import { DEFAULT_CARE } from '../../shared/presets'
-import { ChannelSelect, ContentEditor, Explanation, FreshnessNotice, RulesEditor, StatusBadge } from '../components/shared'
+import { ChannelSelect, ContentEditor, Explanation, FreshnessNotice, RulesEditor } from '../components/shared'
 import { Badge, Button, ButtonLink, Card, Confirm, Empty, ErrorNotice, Load, Notice, PageHead, SelectField, Tabs, TextField } from '../components/ui'
 import { api } from '../lib/api'
 import { useAction, useApi } from '../lib/hooks'
@@ -71,7 +71,6 @@ export function GrowthPage() {
                           </small>
                         </span>
                         <span className="list-side">
-                          <StatusBadge status={i.retention.status} />
                           <small>{i.channels.length ? i.channels.map((c) => t(`channel.${c}`)).join(', ') : t('growth.askConsent')}</small>
                         </span>
                       </li>

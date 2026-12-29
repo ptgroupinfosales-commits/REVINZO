@@ -36,32 +36,74 @@ function StaffOverview() {
   )
 }
 
-function Stat({ label, value, previous, to, note }: { label: string; value: number; previous?: number; to?: string; note?: string }) {
-  const { t, language } = useI18n()
-  const n = new Intl.NumberFormat(language)
-  const body = (
-    <>
+function Stat({ label, value, previous }: { label: string; value: number; previous: number }) {
+  const { t, number } = useI18n()
+  const change = value - previous
+  return (
+    <div className="stat">
       <span>{label}</span>
-      <strong>{n.format(value)}</strong>
-      <small>{previous === undefined ? note : t('overview.previous', { n: n.format(previous) })}</small>
-    </>
+      <strong>{number(value)}</strong>
+      <small>
+        {/* The text says it in words, so the arrow and its colour are only an extra. */}
+        {change !== 0 && (
+          <span className={change > 0 ? 'change up' : 'change'} aria-hidden="true">
+            {change > 0 ? '▲' : '▼'} {number(Math.abs(change))}
+          </span>
+        )}
+        {t('overview.previous', { n: number(previous) })}
+      </small>
+    </div>
   )
-  return to ? (
-    <Link className="stat" to={to}>
-      {body}
-    </Link>
-  ) : (
-    <div className="stat">{body}</div>
+}
+
+/** Every customer is in exactly one row, so the bars together are the whole list. */
+function StatusBars({ o }: { o: Overview }) {
+  const { t, number } = useI18n()
+  const rows = [
+    { status: 'booked', n: o.booked, to: '/customers?status=booked', note: t('overview.bookedNote') },
+    { status: 'active', n: o.active, to: '/customers?status=active', note: t('overview.activeNote') },
+    { status: 'due', n: o.due, to: '/growth', note: t('overview.dueNote') },
+    { status: 'inactive', n: o.inactive, to: '/growth?show=inactive', note: t('overview.inactiveNote') },
+    { status: 'unresolved', n: o.unresolved, to: '/customers?status=unresolved', note: t('overview.unresolvedNote') },
+    { status: 'no_visits', n: o.noVisits, to: '/customers?status=no_visits', note: '' },
+  ] as const
+  return (
+    <ul className="status-bars">
+      {rows
+        .filter((r) => r.n > 0 || (r.status !== 'unresolved' && r.status !== 'no_visits'))
+        .map((r) => (
+          <li key={r.status}>
+            <Link to={r.to}>
+              <span>{t(`status.${r.status}`)}</span>
+              <strong>{number(r.n)}</strong>
+              <span className="track" aria-hidden="true">
+                <span className={r.status === 'due' || r.status === 'inactive' ? 'attention' : undefined} style={{ width: `${(r.n / o.totalCustomers) * 100}%` }} />
+              </span>
+              {r.note && <small>{r.note}</small>}
+            </Link>
+          </li>
+        ))}
+    </ul>
   )
 }
 
 function GrowthOverview() {
   const { t } = useI18n()
-  const { business } = useBusiness()
+  const { business, can } = useBusiness()
   const overview = useApi<Overview>('/growth/overview')
   return (
     <>
-      <PageHead title={t('nav.overview')} />
+      <PageHead title={t('nav.overview')}>
+        {/* Without customers the card below says how to start. */}
+        {overview.data && overview.data.totalCustomers > 0 && (
+          <>
+            <ButtonLink to="/customers/new" variant="secondary">
+              {t('customers.add')}
+            </ButtonLink>
+            {can('campaigns.write') && <ButtonLink to="/campaigns/new">{t('campaign.new')}</ButtonLink>}
+          </>
+        )}
+      </PageHead>
       <Load {...overview}>
         {(o) => {
           const actions = [
@@ -72,7 +114,7 @@ function GrowthOverview() {
             o.todo.openComplaints > 0 && { key: 'feedback', text: t('todo.feedback', { n: o.todo.openComplaints }), to: '/growth/feedback', cta: t('todo.view') },
           ].filter((a) => a !== false)
           return (
-            <div className="stack-lg">
+            <div className="overview">
               <FreshnessNotice freshness={o.freshness} />
               <Card title={t('overview.actions')}>
                 {o.totalCustomers === 0 ? (
@@ -100,7 +142,7 @@ function GrowthOverview() {
                   </ul>
                 )}
               </Card>
-              <section aria-label={t('overview.figures')}>
+              <section className="overview-figures" aria-label={t('overview.figures')}>
                 <h2 className="section-title">{t('overview.last', { n: o.periodDays })}</h2>
                 <div className="stats">
                   <Stat label={t('overview.completedVisits')} value={o.completedVisits} previous={o.completedVisitsPrevious} />
@@ -108,17 +150,18 @@ function GrowthOverview() {
                   <Stat label={t('overview.returning')} value={o.returningCustomers} previous={o.returningCustomersPrevious} />
                 </div>
               </section>
-              <section aria-label={t('overview.now')}>
-                <h2 className="section-title">{t('overview.now')}</h2>
-                <div className="stats">
-                  <Stat label={t('status.due')} value={o.due} to="/growth" note={t('overview.dueNote')} />
-                  <Stat label={t('status.inactive')} value={o.inactive} to="/growth?show=inactive" note={t('overview.inactiveNote')} />
-                  <Stat label={t('status.booked')} value={o.booked} to="/customers?status=booked" note={t('overview.bookedNote')} />
+              {o.totalCustomers > 0 && (
+                <div className="overview-status">
+                  <Card title={t('overview.now')} action={<Link to="/customers">{t('customers.count', { n: o.totalCustomers })}</Link>}>
+                    <StatusBars o={o} />
+                  </Card>
                 </div>
-              </section>
-              <Card title={t('overview.perWeek')}>
-                <WeeklyVisits weeks={o.weeks} timezone={business.timezone} />
-              </Card>
+              )}
+              <div className="overview-chart">
+                <Card title={t('overview.perWeek')}>
+                  <WeeklyVisits weeks={o.weeks} timezone={business.timezone} />
+                </Card>
+              </div>
             </div>
           )
         }}

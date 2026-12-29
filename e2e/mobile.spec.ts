@@ -37,3 +37,16 @@ test('add a visit with the phone menu', async ({ page }) => {
   await expect(dialog).toHaveCount(0)
   await expect(page.getByText('Active', { exact: true })).toBeVisible()
 })
+
+test('language and settings are one tap away on a phone', async ({ page }) => {
+  await newBusiness(page)
+  await page.goto('/')
+  await page.locator('.phone-bar').getByLabel('Language').selectOption('nl')
+  await expect(page.getByRole('heading', { name: 'Overzicht' })).toBeVisible()
+  await page.locator('.phone-bar').getByRole('link', { name: 'Instellingen' }).tap()
+  await expect(page.getByRole('heading', { name: 'Instellingen' })).toBeVisible()
+  await expect(async () => {
+    const { user } = await api<{ user: { language: string } }>(page, 'GET', '/auth/me')
+    expect(user.language).toBe('nl')
+  }).toPass()
+})

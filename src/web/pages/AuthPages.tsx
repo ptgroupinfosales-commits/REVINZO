@@ -1,27 +1,15 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { BUSINESS_TYPES, COUNTRY_CODES, LANGUAGES, type Language } from '../../shared/constants'
+import { BUSINESS_TYPES, COUNTRY_CODES, LANGUAGES } from '../../shared/constants'
+import { LanguagePicker } from '../components/LanguagePicker'
 import { Logo } from '../components/Shell'
 import { CodeField, needsCode } from '../components/security'
 import { MailboxHint } from '../components/email'
 import { Button, ErrorNotice, Load, Notice, SelectField, TextField } from '../components/ui'
 import { api } from '../lib/api'
 import { useAction, useApi } from '../lib/hooks'
-import { LANGUAGE_NAMES, useI18n } from '../lib/i18n'
+import { chosenLanguage, LANGUAGE_NAMES, useI18n } from '../lib/i18n'
 import { useSession } from '../lib/session'
-
-export const LanguagePicker = ({ value, onChange, languages = LANGUAGES }: { value: Language; onChange: (l: Language) => void; languages?: readonly Language[] }) => {
-  const { t } = useI18n()
-  return (
-    <select className="language" aria-label={t('common.language')} value={value} onChange={(e) => onChange(e.target.value as Language)}>
-      {languages.map((l) => (
-        <option key={l} value={l}>
-          {LANGUAGE_NAMES[l]}
-        </option>
-      ))}
-    </select>
-  )
-}
 
 export function AuthLayout({ title, children }: { title: string; children: ReactNode }) {
   const { language, setLanguage, t } = useI18n()
@@ -33,7 +21,13 @@ export function AuthLayout({ title, children }: { title: string; children: React
         <small>REVINZO by PT-GROUP</small>
       </header>
       <main className="auth-form">
-        <LanguagePicker value={language} onChange={setLanguage} />
+        <LanguagePicker
+          value={language}
+          onChange={(l) => {
+            chosenLanguage.set(l)
+            void setLanguage(l)
+          }}
+        />
         <h1>{title}</h1>
         {children}
       </main>

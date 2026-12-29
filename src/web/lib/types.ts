@@ -80,6 +80,9 @@ export interface Overview {
   due: number
   inactive: number
   booked: number
+  active: number
+  unresolved: number
+  noVisits: number
   weeks: { from: string; to: string; visits: number }[]
   todo: { pendingCheckins: number; unresolvedBookings: number; openComplaints: number }
 }

@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import type { ModuleKey } from '../../shared/modules'
 import type { Permission } from '../../shared/permissions'
 import { api, ApiFailure, setCsrfToken, setSignedOutHandler } from './api'
-import { useI18n } from './i18n'
+import { chosenLanguage, useI18n } from './i18n'
 import type { Me } from './types'
 
 interface Session {
@@ -22,7 +22,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     try {
       const next = await api.get<Me>('/auth/me')
       setCsrfToken(next.csrfToken)
-      setLanguage(next.user.language)
+      const chosen = chosenLanguage.take()
+      if (chosen && chosen !== next.user.language) {
+        // Not worth stopping a sign-in for: without it the account keeps its language.
+        await api.post('/auth/language', { language: chosen }).then(
+          () => (next.user.language = chosen),
+          () => undefined,
+        )
+      }
+      // Before the first page, so it never appears in one language and changes to another.
+      await setLanguage(next.user.language)
       setMe(next)
       setFailed(false)
     } catch (e) {

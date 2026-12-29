@@ -189,6 +189,8 @@ describe('recommendations', () => {
     for (const status of ['cancelled', 'no_show']) await b.owner.ok('POST', `/customers/${id}/appointments`, { startAt: daysFromNow(-2), status })
     const o = await b.owner.ok('GET', '/growth/overview')
     expect(o).toMatchObject({ totalCustomers: 3, newCustomers: 1, returningCustomers: 1, completedVisits: 2, completedVisitsPrevious: 1, booked: 1 })
+    // Everyone is counted in exactly one status.
+    expect(o.booked + o.active + o.due + o.inactive + o.unresolved + o.noVisits).toBe(3)
     expect(o.weeks).toHaveLength(12)
     expect(o.weeks.reduce((s: number, w: { visits: number }) => s + w.visits, 0)).toBe(3)
   })

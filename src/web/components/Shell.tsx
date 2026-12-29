@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { NavLink, Outlet, useLocation } from 'react-router'
+import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import type { ReactNode } from 'react'
 import type { MessageKey } from '../../shared/i18n'
 import { api } from '../lib/api'
@@ -7,6 +7,7 @@ import { useAction } from '../lib/hooks'
 import { useI18n } from '../lib/i18n'
 import { useBusiness, useSession } from '../lib/session'
 import { VerifyNotice } from './email'
+import { AccountLanguage } from './LanguagePicker'
 import { Button, Confirm, Notice } from './ui'
 
 const icon = (d: string) => (
@@ -55,7 +56,7 @@ export function Shell() {
           {nav
             .filter((n) => n[3])
             .map(([to, label, svg]) => (
-              <NavLink key={to} to={to} end={to === '/'}>
+              <NavLink key={to} to={to} end={to === '/'} className={to === '/settings' ? 'wide-only' : undefined}>
                 {svg}
                 <span>{t(label)}</span>
               </NavLink>
@@ -64,10 +65,20 @@ export function Shell() {
         <div className="side-foot">
           <strong>{business.name}</strong>
           <span>{me.user.name}</span>
+          <AccountLanguage />
           <SignOut />
           <small>by PT-GROUP</small>
         </div>
       </aside>
+      {/* On a phone the bottom bar holds the daily work; language and settings are up here. */}
+      <header className="phone-bar">
+        <img src="/favicon.svg" alt="" width="28" height="28" />
+        <strong className="clip">{business.name}</strong>
+        <AccountLanguage />
+        <Link to="/settings" className="icon-link" aria-label={t('nav.settings')}>
+          {ICONS.settings}
+        </Link>
+      </header>
       <main id="main" tabIndex={-1}>
         <div className="topbar">
           <span className="sim" title={t('shell.simulatedHint')}>

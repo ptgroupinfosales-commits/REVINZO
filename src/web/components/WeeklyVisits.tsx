@@ -14,7 +14,7 @@ function niceMax(max: number): number {
 }
 
 export function WeeklyVisits({ weeks, timezone }: { weeks: Overview['weeks']; timezone: string }) {
-  const { t, language } = useI18n()
+  const { t, language, number } = useI18n()
   const [active, setActive] = useState<number | null>(null)
   // Drawn at its real size, so text stays readable on every screen.
   const box = useRef<HTMLDivElement>(null)
@@ -29,11 +29,12 @@ export function WeeklyVisits({ weeks, timezone }: { weeks: Overview['weeks']; ti
   const bar = Math.min(24, slot * 0.6)
   const y = (v: number) => H - BOTTOM - (v / max) * (H - BOTTOM - 12)
   const short = (iso: string) => new Intl.DateTimeFormat(LOCALES[language], { day: 'numeric', month: 'short', timeZone: timezone }).format(new Date(iso))
+  const total = weeks.reduce((sum, w) => sum + w.visits, 0)
   const shown = active === null ? null : weeks[active]
   return (
     <figure className="chart">
-      <p className="chart-readout" aria-hidden="true">
-        {shown ? `${short(shown.from)} – ${short(shown.to)}: ${t('overview.visitsCount', { n: shown.visits })}` : t('overview.chartHint')}
+      <p className="chart-readout">
+        {shown ? `${short(shown.from)} – ${short(shown.to)}: ${t('overview.visitsCount', { n: shown.visits })}` : t('overview.chartSummary', { n: number(total), weeks: weeks.length, average: number(total / weeks.length, 1) })}
       </p>
       <div ref={box}>
       <svg viewBox={`0 0 ${W} ${H}`} aria-hidden="true" onPointerLeave={() => setActive(null)}>

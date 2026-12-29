@@ -148,11 +148,29 @@ test('the interface works in all four languages and remembers the choice', async
     await expect(page.locator('html')).toHaveAttribute('lang', code)
   }
   await page.getByRole('main').getByRole('button', { name: 'Odhlásiť sa' }).click()
-  await page.locator('select.language').selectOption('en')
+  // Another browser: the account knows the language.
+  await page.evaluate(() => {
+    localStorage.clear()
+    sessionStorage.clear()
+  })
+  await page.reload()
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Password').fill(PASSWORD)
   await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page.getByRole('heading', { name: 'Prehľad' })).toBeVisible()
+  await page.getByRole('button', { name: 'Odhlásiť sa' }).click()
+  // Picking a language on the sign-in page is a choice: the app opens in it, now and next time.
+  await page.locator('.auth select.language').selectOption('vi')
+  await page.locator('input[name=email]').fill(email)
+  await page.locator('input[name=password]').fill(PASSWORD)
+  await page.getByRole('button', { name: 'Đăng nhập' }).click()
+  await expect(page.getByRole('heading', { name: 'Tổng quan' })).toBeVisible()
+  await page.evaluate(() => localStorage.clear())
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Tổng quan' })).toBeVisible()
+  // Browser translations would leave a mix of two languages behind.
+  await expect(page.locator('html')).toHaveAttribute('translate', 'no')
+  await expect(page.locator('meta[name=google]')).toHaveAttribute('content', 'notranslate')
 })
 
 test('sign out ends the session', async ({ page }) => {

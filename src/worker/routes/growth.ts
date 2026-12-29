@@ -66,6 +66,9 @@ growth.get('/overview', async (c) => {
     due: by('due'),
     inactive: by('inactive'),
     booked: by('booked'),
+    active: by('active'),
+    unresolved: by('unresolved'),
+    noVisits: by('no_visits'),
     weeks: Array.from({ length: WEEKS }, (_, i) => {
       const weeksAgo = WEEKS - 1 - i
       return { from: ago((weeksAgo + 1) * 7), to: ago(weeksAgo * 7), visits: byWeek.get(weeksAgo) ?? 0 }

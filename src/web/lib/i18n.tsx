@@ -6,16 +6,19 @@ import { loadDictionary } from '../../shared/i18n/load'
 type Params = Record<string, string | number>
 interface I18n {
   language: Language
-  setLanguage: (l: Language) => void
+  /** Resolves when the texts are on the screen. */
+  setLanguage: (l: Language, options?: { remember?: boolean }) => Promise<void>
   t: (key: MessageKey, params?: Params) => string
   /** For codes sent by the server: falls back instead of showing a raw key. */
   tx: (key: string, fallback?: string) => string
+  number: (n: number, maximumFractionDigits?: number) => string
   date: (iso: string, timezone?: string) => string
   dateTime: (iso: string, timezone?: string) => string
 }
 
 const Context = createContext<I18n | null>(null)
 const STORAGE_KEY = 'revinzo.language'
+const CHOSEN_KEY = 'revinzo.language.chosen'
 const isLanguage = (v: unknown): v is Language => (LANGUAGES as readonly unknown[]).includes(v)
 
 export function initialLanguage(): Language {
@@ -24,16 +27,28 @@ export function initialLanguage(): Language {
   return navigator.languages.map((l) => l.slice(0, 2)).find(isLanguage) ?? 'en'
 }
 
+/** A language picked by hand before signing in. It becomes the language of the account, so nobody lands in another one. */
+export const chosenLanguage = {
+  set: (l: Language) => sessionStorage.setItem(CHOSEN_KEY, l),
+  take: (): Language | null => {
+    const l = sessionStorage.getItem(CHOSEN_KEY)
+    sessionStorage.removeItem(CHOSEN_KEY)
+    return isLanguage(l) ? l : null
+  },
+}
+
 /** `initial` is loaded before the first render, so no page ever appears without its texts. */
 export function I18nProvider({ initial, children }: { initial: { language: Language; dict: Dictionary }; children: ReactNode }) {
   const [{ language, dict }, setState] = useState(initial)
   const wanted = useRef(initial.language)
-  const setLanguage = useCallback((l: Language) => {
-    localStorage.setItem(STORAGE_KEY, l)
+  const setLanguage = useCallback((l: Language, { remember = true } = {}) => {
+    if (remember) localStorage.setItem(STORAGE_KEY, l)
     wanted.current = l
-    loadDictionary(l).then(
+    return loadDictionary(l).then(
       // Only the last choice counts when someone switches quickly.
-      (next) => wanted.current === l && setState({ language: l, dict: next }),
+      (next) => {
+        if (wanted.current === l) setState({ language: l, dict: next })
+      },
       () => undefined, // No connection: keep the current language.
     )
   }, [])
@@ -53,6 +68,7 @@ export function I18nProvider({ initial, children }: { initial: { language: Langu
         return fill(one ?? dict[key], params)
       },
       tx: (key, fallback) => lookup[key] ?? fallback ?? dict['error.generic'],
+      number: (n, maximumFractionDigits = 0) => new Intl.NumberFormat(LOCALES[language], { maximumFractionDigits }).format(n),
       date: (iso, timeZone) => new Intl.DateTimeFormat(LOCALES[language], { dateStyle: 'medium', timeZone }).format(new Date(iso)),
       dateTime: (iso, timeZone) => new Intl.DateTimeFormat(LOCALES[language], { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(new Date(iso)),
     }

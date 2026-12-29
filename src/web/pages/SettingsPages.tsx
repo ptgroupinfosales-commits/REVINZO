@@ -694,7 +694,7 @@ function AccountSettings() {
             value={language}
             onChange={(e) => {
               const l = e.target.value as Language
-              setLanguage(l)
+              void setLanguage(l)
               void lang.run(() => api.post('/auth/language', { language: l }))
             }}
           >

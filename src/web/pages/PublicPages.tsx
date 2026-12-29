@@ -5,13 +5,14 @@ import { Button, Check, ErrorNotice, Load, Notice, TextArea, TextField } from '.
 import { api } from '../lib/api'
 import { useAction, useApi } from '../lib/hooks'
 import { useI18n } from '../lib/i18n'
-import { LanguagePicker } from './AuthPages'
+import { LanguagePicker } from '../components/LanguagePicker'
 
 /** Opens in the language of the customer or business; the visitor can still change it. */
 function useSuggestedLanguage(language: Language | undefined) {
   const { setLanguage } = useI18n()
   useEffect(() => {
-    if (language) setLanguage(language)
+    // The customer's language, not that of whoever uses this browser.
+    if (language) void setLanguage(language, { remember: false })
   }, [language, setLanguage])
 }
 
@@ -21,7 +22,7 @@ const PublicLayout = ({ name, children }: { name?: string; children: ReactNode }
     <div className="public">
       <header>
         <strong>{name}</strong>
-        <LanguagePicker value={language} onChange={setLanguage} />
+        <LanguagePicker value={language} onChange={(l) => void setLanguage(l)} />
       </header>
       <main>{children}</main>
       <footer>REVINZO by PT-GROUP</footer>
