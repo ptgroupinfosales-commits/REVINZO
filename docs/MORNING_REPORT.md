@@ -1,5 +1,8 @@
 # Morning report — second work session, 28 December 2026
 
+> **Later correction (V1.1):** the query limit was checked: it is 1,000 per run, also on the Free plan. The open points about password reset and
+> lost recovery codes are solved. Current state: PROGRESS.md and REPORT_V1.1_VI.md.
+
 Everything ran locally with simulated messages and invented data. Nothing was deployed or merged into `main`, and no other
 project was touched.
 

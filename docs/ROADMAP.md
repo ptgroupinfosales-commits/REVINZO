@@ -20,18 +20,18 @@
 | 13 | Smart Referral | Planned | – | Referral links, fraud limits | 1, 11 |
 | 14 | Smart Inbox | Planned | – | Replies in one place | 16 |
 | 15 | AI Assistant | Planned | – | Drafts with human approval | 2, 14 |
-| 16 | Smart Channel | Planned | – | Real email, SMS, WhatsApp; cost limits | 17 |
-| 17 | Consent Center | Available | Consent, evidence, suppression, limits | Double opt-in | 1 |
+| 16 | Smart Channel | Planned | – (Brevo is prepared for account emails only) | Real campaign email, SMS, WhatsApp; cost limits | 17 |
+| 17 | Consent Center | Available | Consent, evidence, confirmation by email, suppression, limits | – | 1 |
 | 18 | Analytics | Partial | Overview, campaign result | Reports; incremental visits with a control group | 1 |
 | 19 | Smart Sync | Partial | CSV, demo adapter | Real booking system API | 1 |
-| 20 | Security Control | Partial | Audit log, emergency stop, two-step sign-in, device list, business deletion | Mandatory two-step sign-in, alerts | – |
+| 20 | Security Control | Partial | Audit log, emergency stop, two-step sign-in (mandatory for platform administrators), account recovery, device list, business deletion | Alerts, a mandatory setting per business | – |
 | 21 | SaaS Management | Partial | Businesses, modules, suspension | Plans and billing | – |
 | 22 | White Label | Planned | – | Own brand and domain, resellers | 21 |
 
 ## Order
 
-1. **V1.1 — ready for a pilot:** TEST environment, email provider (verification, password reset, first real channel), native
-   review of the translations.
+1. **V1.1 — ready for a pilot:** built: verification, password reset, double opt-in, Brevo adapter, limits per Cloudflare plan. Still
+   to do: TEST environment, real email, native review of the translations.
 2. **V1.2 — live bookings:** official ABOOKBEAUTY API, then Smart Confirm and Smart Fill.
 3. **V2 — growth:** SMS and WhatsApp, inbox, loyalty, referral, reviews.
 4. **V3 — scale:** control groups and incremental visits, AI drafts with approval, billing, white label.

@@ -1,6 +1,6 @@
 # Security
 
-This describes what is built and what was checked. The review was done by the developer of V1 (an AI agent), not by an
+This describes what is built and what was checked. The reviews were done by the developer (an AI agent), not by an
 independent party. No certification or legal compliance is claimed. **Get an independent review before real customer data is used.**
 
 ## Controls
@@ -10,14 +10,22 @@ independent party. No certification or legal compliance is claimed. **Get an ind
 | Tenant isolation | Tenant id only from the session; membership checked on every request; composite foreign keys; other tenants' ids give 404 |
 | Roles | A permission on every business route; the last owner cannot be removed; platform administrators have no route to customer data |
 | Passwords | scrypt (N 16384, r 8, p 5), 10 characters or more; equal answer for unknown accounts |
+| Email links | Random, stored only as a hash, work once. Sign-up and confirmation 24 hours, new password 30 minutes. A newer link replaces the older one |
+| Known addresses | Sign-up and password reset answer the same for every address; the difference is only in the email, which leaves after the answer |
+| New password | Ends every session and all open links, tells the owner by email, and still asks for a code when two-step sign-in is on |
 | Sessions | Random token, stored only as a hash; `__Host-`, HttpOnly, Secure, SameSite=Lax; 7 days idle, 30 days in total; revoked on password change |
-| Two-step sign-in | Optional authenticator app (RFC 6238); secret encrypted with a key from `APP_SECRET`; each code works once; 8 single-use recovery codes, stored as hashes. Also asked when accepting an invitation |
+| Two-step sign-in | Mandatory for platform administrators, optional for others. Authenticator app (RFC 6238); secret encrypted with a key from `APP_SECRET`; each code works once; 8 single-use recovery codes, stored as hashes. Also asked when accepting an invitation. Needs a confirmed address |
+| Lost second step | Password, mailbox and 3 days of waiting; signing in with a code cancels it. Not available to platform administrators |
+| Unconfirmed address | Cannot do what only an owner may do: export, delete, approve, manage the team |
+| Consent | Offers by email need confirmation from the mailbox (setting, on by default). After an opt-out this is always required, and the team cannot bypass it. SMS and WhatsApp can only be switched on again through a link delivered to that number |
 | Sensitive changes | Two-step settings and deleting a business ask for the password again, and for a code when two-step is on |
 | CSRF | Origin check and a token on every signed-in write |
 | XSS | React escaping, no raw HTML, only http(s) links, strict Content-Security-Policy without inline code |
 | SQL injection | Bound values everywhere; only constants of our own are interpolated |
 | Input | Schema for every body, size limits, CSV limits; exported formulas are defused |
-| Rate limits | Sign-up, sign-in (address and account), invitations and all public routes; keys are hashed |
+| Rate limits | Sign-up, sign-in (network address and account), password reset, invitations and all public routes; an IPv6 /64 network counts as one address; keys are hashed |
+| Email | Simulated by default. Real delivery needs a complete Brevo setup and `EMAIL_LIVE` set to exactly `true`; outside production it only reaches listed addresses. No simulated mailbox in production |
+| TEST | Closed without the access code, public pages included; not listed by search engines |
 | Public links | Signed unsubscribe and feedback links; reading a link never changes anything; check-ins need confirmation |
 | Privacy | Export and deletion per customer, optional automatic deletion, raw import data removed after 30 days |
 | Logs | One redacting logger; automatic request logs switched off |
@@ -33,16 +41,35 @@ secrets found in the repository history.
 | Cloudflare request logs would have stored full URLs, with customer searches and private links | Medium | Fixed: `invocation_logs` and traces off |
 | Hosted cookie settings and secret check had no test | Low | Fixed: `test/integration/hosted.test.ts` |
 | Ten wrong passwords block an account for 15 minutes, so an outsider can lock someone out | Low | Accepted |
-| Email addresses are not verified; sign-up reveals that an address is in use | Medium | Open until there is an email provider. Keep public sign-up closed in production |
-| A check-in confirmed by the team can restore consent after an opt-out, without proof that the person owns the address | Medium | Open. Evidence is stored; double opt-in is needed before real channels |
-| No two-factor sign-in | Medium | Fixed: optional, off by default |
+| Email addresses are not verified; sign-up reveals that an address is in use | Medium | Fixed in V1.1 |
+| A check-in confirmed by the team can restore consent after an opt-out, without proof that the person owns the address | Medium | Fixed in V1.1: confirmation from the mailbox |
+| No two-factor sign-in | Medium | Fixed: mandatory for platform administrators since V1.1 |
 | A changed `APP_SECRET` makes stored two-step secrets unreadable | Low | Open: recovery codes keep working; set two-step up again |
 | Two profiles of one person could hold a consent and an opt-out at once | Low | Fixed: merging keeps the opt-out |
 | Unsubscribe and feedback links do not expire | Low | Accepted: an opt-out must keep working. The page shows only the channel choices |
 
+## Review of V1.1
+
+Read again: accounts, email links, two-step sign-in, consent, merging, delivery, limits. Two automatic checks now guard every change
+(`test/unit/guards.test.ts`): each database query on data of a business names that business, and each business route asks for a permission.
+
+| Finding | Severity | Result |
+| --- | --- | --- |
+| Unsubscribe links in old messages stopped working after two profiles were merged | High | Fixed |
+| Recording consent by hand could lift an opt-out | High | Fixed |
+| A confirmation could restore consent when an opt-out arrived at the same moment | Medium | Fixed: checked inside the transaction |
+| An inviter could make an account on someone else's address and lock that person out with two-step sign-in | Medium | Fixed: needs a confirmed address |
+| Using up the email limit could hide the warning about a changed password | Medium | Fixed: warnings are exempt |
+| A single IPv6 connection offers countless addresses and so passed the rate limits | Medium | Fixed |
+| *Process queue now* did not count towards the daily limit | Low | Fixed |
+| Many fake requests from different networks can use up the daily limit of account emails | Medium | Open: needs a limit or challenge on the Cloudflare edge before public sign-up opens |
+| An invitation shows whether the invited address already has an account | Low | Accepted: the page must ask for the right password |
+| Platform administrators can read the simulated mailbox of TEST, including links of other testers | Low | Accepted for TEST; does not exist in production |
+| Consent brought in by an import is taken from the file | Low | Accepted: evidence is stored, and it never lifts an opt-out |
+
 ## Before production
 
 Independent review · data processing agreement and privacy text · rate limits on the Cloudflare edge · alerts on errors ·
-backup restore exercised · make two-step sign-in mandatory for platform administrators.
+backup restore exercised · a paid Workers plan · in Brevo: verified sender, click tracking off, use of the key.
 
 Report a vulnerability privately to the repository owner, not in a public issue.

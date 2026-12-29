@@ -35,7 +35,7 @@ Files are in `test/integration` unless they start with `e2e` or `test/unit`.
 | Campaign cancellation | `messaging` "cancels a scheduled campaign", "cancels in the middle of sending"; `e2e/messaging` |
 | Emergency shutdown | `messaging` "stops everything at once", "has a platform-wide stop"; `e2e/messaging` |
 | QR landing pages | `qr-sync` "has a permanent code and a public page"; `e2e/messaging` |
-| Mobile responsiveness | `e2e/mobile`: 23 pages in 4 languages without sideways scrolling, script errors or blocked content |
+| Mobile responsiveness | `e2e/mobile`: 30 pages in 4 languages without sideways scrolling, script errors or blocked content |
 | Database migrations | `qr-sync` "are applied, repeatable and leave a consistent database" |
 | Data export and deletion | `customers` "exports everything about one person", "erases a person everywhere"; `e2e/crm` |
 | Stale sync protection | `messaging` "holds back visit-based messages while data is stale"; `e2e/messaging` |
@@ -50,13 +50,26 @@ Files are in `test/integration` unless they start with `e2e` or `test/unit`.
 | Accessibility rules (axe) | `e2e/accessibility` |
 | Speed with many customers | `node scripts/bench.mjs`, by hand |
 
-## Last results — 28 December 2026
+## Added in V1.1
+
+| Subject | Where |
+| --- | --- |
+| Sign-up, password reset, recovery, confirmed address | `account-email`; `e2e/account` |
+| Confirmed consent, opt-outs, merged profiles | `consent-confirmation`; `e2e/account` |
+| Access to TEST, cookies, no simulated mailbox in production | `hosted` |
+| Brevo adapter with invented answers, email texts, IPv6 limits | `test/unit/email` |
+| Business in every query, permission on every route, check before deploying | `test/unit/guards` |
+| Free plan limits, daily limit, continuing where a run stopped | `jobs` |
+| Processor time | `node scripts/cpu.mjs`, by hand |
+
+## Last results — 29 December 2026
 
 | Check | Result |
 | --- | --- |
 | Types and lint | No errors, no warnings |
-| Unit and integration | 156 of 156 passed |
-| End to end | 23 of 23 passed |
+| Unit and integration | 211 of 211 passed |
+| End to end | 29 of 29 passed |
+| Build, dry-run for TEST | Passed |
 | `npm audit` | 0 known vulnerabilities |
 
 The first V1 run of the browser tests had 4 failures out of 16. One was a real fault: the New campaign page crashed in current
@@ -66,4 +79,4 @@ well. One was a mistake in the test. No test was removed or weakened to pass.
 ## Not covered
 
 Safari and Firefox · screen readers and other assistive technology · many users at the same time · a hosted Cloudflare
-environment · real message providers · the schedule firing by itself (the job it runs is tested).
+environment · Brevo and other real providers · the schedule firing by itself (the job it runs is tested).

@@ -3,8 +3,8 @@
 **Keep Customers. Grow Smarter.** — a multilingual retention platform for salons, nail studios, spas, barbershops,
 restaurants, shops and other local businesses.
 
-> **Status: V1 checkpoint, local only.** Nothing is deployed. All messages are **simulated**; no email, SMS or WhatsApp
-> message can be sent. The ABOOKBEAUTY connection is a **demo adapter with invented data**.
+> **Status: V1.1, local only.** Nothing is deployed. All messages and account emails are **simulated**. Sending real account email through
+> Brevo is prepared but switched off. The ABOOKBEAUTY connection is a **demo adapter with invented data**.
 
 ## What works
 
@@ -32,9 +32,10 @@ Open <http://localhost:5173>. The demo password for every account is `demo-passw
 | `manager@example.com` | Manager of Studio Demo |
 | `staff@example.com` | Staff of Studio Demo |
 | `nails@example.com` | Owner of Nails Demo (Vietnamese data) |
-| `admin@example.com` | Platform administrator |
+| `admin@example.com` | Platform administrator; asks you to set up two-step sign-in first |
 
 Locally the schedule does not run by itself: use **Campaigns → Process queue now**.
+Emails about accounts appear at <http://localhost:5173/mailbox>.
 `npm run db:reset` empties the local database.
 
 ## Check it
@@ -50,4 +51,4 @@ A new machine needs `npx playwright install chromium` once before the browser te
 
 [Product](docs/PRODUCT_SPEC.md) · [Architecture](docs/ARCHITECTURE.md) · [Roadmap](docs/ROADMAP.md) ·
 [Security](docs/SECURITY.md) · [Tests](docs/TEST_PLAN.md) · [Progress](docs/PROGRESS.md) ·
-[Known issues](docs/KNOWN_ISSUES.md) · [Deployment](docs/DEPLOYMENT.md) · [Rules for contributors and agents](CLAUDE.md)
+[Known issues](docs/KNOWN_ISSUES.md) · [Cloudflare limits](docs/CLOUDFLARE_LIMITS.md) · [Deployment](docs/DEPLOYMENT.md) · [Rules for contributors and agents](CLAUDE.md)

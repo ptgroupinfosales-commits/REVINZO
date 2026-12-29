@@ -1,0 +1,61 @@
+# Báo cáo REVINZO V1.1 — 29/12/2026
+
+V1.1 đã xây dựng và kiểm thử xong trên máy cục bộ. **Chưa triển khai gì lên Cloudflare, chưa gửi email thật, chưa merge vào `main`.** ABOOKBEAUTY và
+Smart Publish không bị động đến.
+
+## Đã hoàn thành
+
+| Phần | Kết quả |
+| --- | --- |
+| Đăng ký | Phải xác nhận qua email. Hệ thống không để lộ email nào đã có tài khoản |
+| Quên mật khẩu | Liên kết dùng một lần, hết hạn sau 30 phút. Đổi xong thì mọi thiết bị bị đăng xuất |
+| Xác thực hai bước | Bắt buộc với quản trị viên nền tảng. Mất điện thoại và mã khôi phục: khôi phục sau 3 ngày chờ |
+| Đồng ý nhận ưu đãi | Khách tự xác nhận qua email. Khách đã hủy nhận tin thì nhân viên không thể tự bật lại |
+| Email | Có bộ kết nối Brevo, mặc định là mô phỏng. Email tài khoản tách riêng với chiến dịch |
+| Tác vụ nền | Có giới hạn theo gói Cloudflare, tự tiếp tục khi dở dang, chia lượt công bằng giữa các doanh nghiệp |
+| Môi trường TEST | Đã cấu hình `revinzo-test` và `revinzo-test-db`, có mã truy cập cho người thử nghiệm và bước kiểm tra trước khi triển khai |
+
+## Kiểm thử
+
+| Kiểm tra | Kết quả |
+| --- | --- |
+| Typecheck, lint | Không lỗi |
+| Unit và integration | 211/211 đạt |
+| Trình duyệt (máy tính và điện thoại, bốn ngôn ngữ) | 29/29 đạt |
+| Build, dry-run cho TEST | Đạt |
+| `npm audit` | 0 lỗ hổng đã biết |
+
+## Cloudflare Free có đủ không?
+
+**Không đủ tin cậy cho đăng nhập.** Gói Free cho 10 ms CPU mỗi yêu cầu. Trên máy phát triển, riêng việc băm mật khẩu mất khoảng 168 ms, tức gấp khoảng
+17 lần. Mức an toàn của mật khẩu được giữ nguyên. Tác vụ gửi tin nền thì vừa: khoảng 4 ms cho 10 tin.
+
+Khuyến nghị: dùng Workers Paid (từ 5 USD/tháng) trước khi có người phụ thuộc vào bản TEST. Gói này **chưa được bật**. Số liệu đầy đủ:
+[CLOUDFLARE_LIMITS.md](CLOUDFLARE_LIMITS.md).
+
+## Lỗi bảo mật đã sửa
+
+- Liên kết hủy nhận tin trong tin nhắn cũ bị hỏng sau khi gộp hồ sơ khách.
+- Nhân viên ghi nhận đồng ý có thể xóa mất lựa chọn hủy nhận tin của khách.
+- Xác nhận và hủy nhận tin đến cùng lúc có thể bật lại quảng cáo.
+- Người mời có thể tạo tài khoản trên email của người khác rồi khóa họ bằng xác thực hai bước.
+- Có thể che cảnh báo đổi mật khẩu bằng cách dùng hết hạn mức email.
+- Kết nối IPv6 có thể vượt qua giới hạn số lần thử.
+
+Việc rà soát do chính bên phát triển (một AI) thực hiện. **Đây không phải đánh giá bảo mật độc lập.**
+
+## Còn hạn chế
+
+- Chưa có gì chạy trên Cloudflare thật, và bộ kết nối Brevo chưa từng gọi đến Brevo thật.
+- Nhiều yêu cầu giả từ nhiều mạng có thể dùng hết hạn mức email trong ngày. Cần chặn thêm ở Cloudflare trước khi mở đăng ký công khai.
+- Bản dịch tiếng Việt, Hà Lan và Slovakia chưa được người bản ngữ kiểm tra.
+- 11 trong 22 mô-đun chưa được xây dựng.
+
+## Cần bạn thực hiện
+
+1. Tạo tài khoản Cloudflare riêng cho REVINZO và API token chỉ có quyền *Workers Scripts: Edit* và *D1: Edit*.
+2. Quyết định có dùng Workers Paid hay không.
+3. Sau này: tài khoản Brevo và địa chỉ người gửi đã xác minh.
+4. Xem Pull Request.
+
+Không gửi token hoặc khóa bí mật qua chat hay GitHub. Hướng dẫn từng bước: [DEPLOYMENT.md](DEPLOYMENT.md).

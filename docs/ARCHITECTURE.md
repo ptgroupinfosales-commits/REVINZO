@@ -7,7 +7,9 @@ Browser ── one origin ──► Cloudflare Worker
                             └─ every minute: care planning, outbox, clean-up
                                                      │
                                                      ▼
-                                       MessageProvider (V1: mock only)
+                                       MessageProvider (mock only)
+
+Account emails and consent confirmations: EmailTransport (simulated, or Brevo)
 ```
 
 | Folder | Content |
@@ -17,6 +19,7 @@ Browser ── one origin ──► Cloudflare Worker
 | `src/worker/routes` | HTTP only: permission, validation, response |
 | `src/worker/services` | Business logic and SQL |
 | `src/worker/providers` | Interfaces and mocks for messages and booking systems |
+| `src/worker/email` | Account emails and confirmations. Separate from campaigns |
 | `src/web` | React app |
 | `migrations` | D1 schema, applied in order |
 
@@ -30,6 +33,11 @@ Browser ── one origin ──► Cloudflare Worker
 | Retention computed when read | Always explainable and current. See the size limit in KNOWN_ISSUES |
 | Outbox table instead of a queue service | No paid product; atomic with the data; easy to inspect |
 | The job picks businesses with work, longest waiting first, within a query budget | One run has a database query limit; no business can block the others |
+| Limits follow the Cloudflare plan, with a stored place in long lists | A run that stops continues later. See CLOUDFLARE_LIMITS |
+| Account emails do not use the campaign outbox | A paused or limited campaign must not block a password reset, and the other way round |
+| Links are stored as hashes and spent inside the transaction | A copy of the database opens nothing; using a link twice at once works once |
+| An account starts only after the emailed link and the chosen password | Nobody can prepare an account on somebody else's address |
+| Old ids of merged customers are kept | Unsubscribe links in sent messages must keep working |
 | Merging copies consent evidence and keeps an opt-out from either profile | Evidence is append-only; merging must never widen consent |
 | Unique idempotency key per message | Repeating a job cannot create a second message |
 | Final gate in a single SQL statement | The emergency stop and a withdrawn consent win, even during a run |
@@ -49,6 +57,7 @@ it is retried only when the provider supports idempotency keys; otherwise it end
 - **Message channel** — implement `providers/message-provider.ts`. A real provider needs an official API, credentials and the
   owner's permission. The email header `List-Unsubscribe` must use `/api/public/unsubscribe/<token>` (one-click POST);
   `/u/<token>` is the page for people.
+- **Account email** — implement `email/transport.ts`. Return a code, never the provider's answer, because it can contain addresses.
 - **Booking system** — implement `providers/sync-adapter.ts`. The sync service handles matching,
   duplicates, errors and data age.
 - **Module** — add it to `src/shared/modules.ts`, guard its routes with `requireModule`, add a migration and texts. The server

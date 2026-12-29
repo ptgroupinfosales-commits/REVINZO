@@ -1,4 +1,4 @@
-# Product specification — V1
+# Product specification — V1.1
 
 REVINZO shows a local business which customers are due to return, explains why, and helps to invite them back with
 permission. Every message needs consent and an owner's approval.
@@ -14,15 +14,16 @@ permission. Every message needs consent and an owner's approval.
 
 ## Features
 
-| | Feature | Behaviour in V1 |
+| | Feature | Behaviour |
 | --- | --- | --- |
 | A | Onboarding | Business type, country, time zone and language; services with return times are filled in for review |
+| – | Accounts | Sign-up confirmed by email, new password by email, two-step sign-in, recovery after 3 days, list of devices |
 | B | Roles | Owner, manager, staff through invitation links; one person can work for several businesses |
 | C | CRM | Profiles, tags, search, status filter, visit history, preferred staff, saved segments, duplicate warning and list; CSV import with check, evidence and undo; CSV export |
 | D | Retention | See below |
 | E | Overview | What to do now, visits and returning customers against the previous 30 days, visits per week |
 | F | Campaigns | Audience, four languages, live preview, schedule, approval, cancellation, simulated delivery, retry |
-| G | Consent | Per channel and purpose, with evidence; unsubscribe page; suppression list; quiet hours; frequency limit |
+| G | Consent | Per channel and purpose, with evidence; offers by email confirmed by the customer; unsubscribe page; suppression list; quiet hours; frequency limit |
 | H | Care | Before and after a visit, thank-you, rebooking reminder, feedback request. All off until an owner enables them |
 | I | QR | Permanent address, business information, booking link, check-in confirmed by the team, opt-out |
 | J | Sync | Standalone, CSV, or the ABOOKBEAUTY **demo** adapter; history, errors and data age |

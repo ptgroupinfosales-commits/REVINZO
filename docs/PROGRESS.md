@@ -7,12 +7,9 @@
 | 2026-12-28 | Browser tests, security review, documentation | Done |
 | 2026-12-28 | Scalable job, merging, two-step sign-in, business deletion, accessibility checks; see MORNING_REPORT | Done |
 | 2026-12-28 | V1.1 code: email confirmation, password reset, double opt-in, Brevo adapter (simulated), limits per Cloudflare plan, TEST access code | Done, local only |
-| 2026-12-28 | V1.1 documentation and Vietnamese report | **WIP**, see RESUME |
+| 2026-12-29 | V1.1 documentation and Vietnamese report | Done |
 | – | TEST environment on Cloudflare | Waiting for the account |
 | – | Review of the pull request by the owner | Waiting |
 
-**V1 checkpoint: reached, local only.** Test results are in TEST_PLAN, open points in KNOWN_ISSUES.
-
-## Paused on 28 December 2026
-
-Development is paused at the owner's request. Start with [RESUME.md](RESUME.md).
+**V1.1: built and tested, local only.** Test results are in TEST_PLAN, open points in KNOWN_ISSUES. To continue, start with
+[RESUME.md](RESUME.md).

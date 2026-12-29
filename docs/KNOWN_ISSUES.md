@@ -5,14 +5,17 @@
 - Messages are never really sent. The mock provider only records them.
 - ABOOKBEAUTY is a demo adapter with invented data. There is no real connection.
 - 11 of the 22 modules are not built; see ROADMAP.
-- No email verification and no password reset: there is no email provider. Invitation links are passed on by hand.
-- Someone who loses both the phone and the recovery codes of two-step sign-in cannot get in without help by hand.
+- Account emails and confirmations are simulated. The Brevo adapter was tested with invented answers, never with Brevo itself.
+- Invitation links are passed on by hand.
 - A single user account can only be deleted together with its business.
 
 ## Behaviour to know
 
 - Merging customers cannot be undone. Two profiles that both come from the booking system cannot be merged here.
 - When merged profiles have different contact details, only those of the kept profile remain.
+- A platform administrator who loses the phone and the recovery codes needs another administrator, or help by hand in the database.
+- Consent for offers by email waits until the customer opens the link; at most 3 requests per address in 7 days and 40 per business per day.
+- Signing up must be finished within 24 hours, with the password chosen at the start.
 - One service per visit.
 - An import holds at most 2,000 rows or 1 MB, and can be undone for 30 days.
 - The first business you sign in to is your oldest one.
@@ -23,14 +26,15 @@
 
 - Return status is computed when it is read. With 10,000 customers and 80,000 visits the
   slowest pages took about 0.4 seconds locally; hosted times are not known. Store it when that becomes too slow.
-- The schedule runs every minute and sends about 240 messages per run for all businesses together. More needs a queue.
-- One run is limited to stay below about 1,000 database queries. That Cloudflare limit was not checked against current documentation;
-  the free plan is expected to allow far fewer.
+- With paid limits the schedule sends about 240 messages per minute for all businesses together. More needs a queue. With Free limits it is 10 per minute
+  and 2,000 per day.
+- On the Free plan customers without visits are deleted automatically at most 10 at a time, every 6 hours.
+- **Cloudflare Free is too small for signing in:** the password hash needs about 17 times the allowed processor time. See CLOUDFLARE_LIMITS.
 
 ## Not verified
 
 - Vietnamese, Dutch and Slovak texts were written by an AI and have not been checked by native speakers.
-- Nothing has run on hosted Cloudflare. Password hashing is expected to need the paid Workers plan.
+- Nothing has run on hosted Cloudflare. All measurements come from a development machine.
 - Accessibility was built in (labels, keyboard, contrast) and is checked automatically with axe, but not tested with assistive technology.
 
 ## Project
