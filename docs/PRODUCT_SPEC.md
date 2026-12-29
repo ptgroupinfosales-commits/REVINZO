@@ -10,7 +10,7 @@ permission. Every message needs consent and an owner's approval.
 | Staff | See and edit customers, visits and consent; confirm QR check-ins |
 | Manager | Also: growth, imports, prepare campaigns and automatic messages, feedback, QR page, sync, **stop** sending |
 | Owner | Also: approve messages, resume sending, export and delete data, settings, team, audit log |
-| Platform administrator | Businesses, modules and the platform-wide stop. No access to customer records or messages |
+| Platform administrator | Businesses, plans, modules, own activity log and the platform-wide stop. No access to customer records or messages |
 
 ## Features
 
@@ -30,6 +30,21 @@ permission. Every message needs consent and an owner's approval.
 | – | Several businesses | One list with the main figures, adding a business; data stays separate |
 | I | QR | Permanent address, business information, booking link, check-in confirmed by the team, opt-out |
 | J | Sync | Standalone, CSV, or the ABOOKBEAUTY **demo** adapter; history, errors and data age |
+
+## Plans
+
+A proposal without prices. No payment is built; the owner of a business asks for a plan and a platform administrator sets it.
+
+| Plan | Customers | Team members | Messages per month | Modules |
+| --- | --- | --- | --- | --- |
+| Pilot (every business until a plan is set) | No limit | No limit | No limit | All that are built |
+| Free | 100 | 2 | 100 | QR, analytics, and the basics every business has |
+| Starter | 1,000 | 5 | 1,000 | Also growth, rebooking, care, feedback, reviews |
+| Growth | 10,000 | 15 | 10,000 | Also loyalty, referral, sync |
+| Pro | No limit | No limit | 50,000 | Same as Growth |
+
+A smaller or ended plan never deletes anything: existing customers and members stay, only new ones are refused. After its last day a plan
+becomes Free. An administrator can still switch single modules on or off for one business.
 
 ## Return rules
 

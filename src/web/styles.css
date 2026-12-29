@@ -284,3 +284,9 @@ th.num, td.num { text-align: right; }
 .swatch { width: 16px; height: 16px; border-radius: 4px; margin-right: 8px; }
 .card > .cols { margin-top: 16px; }
 .card > .section-title { margin-top: 24px; }
+.lab .tabs { margin-bottom: 0; }
+.lab-result:empty { margin-top: -16px; }
+.plans h3 { font-size: 1.0625rem; color: var(--ink); margin: 0; }
+.plans .hint { margin: 0; }
+.settings-groups { display: grid; gap: 24px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; }
+.next-step { margin: 14px 0 6px; }

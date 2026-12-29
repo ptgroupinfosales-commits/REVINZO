@@ -12,7 +12,7 @@ import { newId } from '../lib/crypto'
 import { ApiError, notFound } from '../lib/errors'
 import { countMessages, limitsOf, messagesLeftToday } from '../lib/limits'
 import { readBody } from '../lib/util'
-import { MockMessageProvider } from '../providers/mock-message-provider'
+import { messageProvider } from '../providers/registry'
 import { buildAudience, freezeAudience, segmentValues } from '../services/audience'
 import { planCare } from '../services/care'
 import { processTenant, renderMessage } from '../services/delivery'
@@ -255,7 +255,9 @@ campaigns.post('/process', allow('campaigns.write'), async (c) => {
   const now = new Date()
   const limits = limitsOf(c.env)
   if (c.get('modules').care && !t.sendingPaused) await planCare(c.env, t, now, true)
-  const summary = await processTenant(c.env, t, c.get('modules'), new MockMessageProvider(c.env.DB), now, Math.min(limits.manual, await messagesLeftToday(c.env, now)))
+  const provider = messageProvider(c.env)
+  if (!provider) throw new ApiError(503, 'sending_not_configured')
+  const summary = await processTenant(c.env, t, c.get('modules'), provider, now, Math.min(limits.manual, await messagesLeftToday(c.env, now)))
   if (summary.claimed) await countMessages(c.env, now, summary.claimed)
   return c.json(summary)
 })

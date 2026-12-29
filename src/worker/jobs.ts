@@ -27,7 +27,7 @@ function countQueries(env: Env): { env: Env; used: () => number } {
  * Runs every minute, only for businesses that have something to do. Those that waited longest go first, and each gets
  * one batch per round. Every step can be repeated safely, and one business's failure does not stop the others.
  */
-export async function runScheduledJobs(rawEnv: Env, provider: MessageProvider, now: Date): Promise<void> {
+export async function runScheduledJobs(rawEnv: Env, provider: MessageProvider | null, now: Date): Promise<void> {
   const { env, used } = countQueries(rawEnv)
   const limits = limitsOf(env)
   const room = () => used() < limits.queries
@@ -56,15 +56,16 @@ export async function runScheduledJobs(rawEnv: Env, provider: MessageProvider, n
     .all<{ id: string; sends: number; planned: number; hourly: number }>()
   if (results.length === 0) return
 
-  let left = Math.min(limits.messages, await messagesLeftToday(env, now))
-  if (left <= 0 && results.some((r) => r.sends)) log('warn', 'daily_message_limit_reached')
+  // Without a provider everything else still runs, and messages wait.
+  let left = provider ? Math.min(limits.messages, await messagesLeftToday(env, now)) : 0
+  if (provider && left <= 0 && results.some((r) => r.sends)) log('warn', 'daily_message_limit_reached')
 
   let round: { tenant: Tenant; modules: Record<ModuleKey, boolean> }[] = []
   const failed = (id: string, error: unknown) => log('error', 'tenant_job_failed', { tenantId: id, error: String(error) })
   const send = async (list: typeof round) => {
     const more: typeof round = []
     for (const [i, item] of list.entries()) {
-      if (!room() || left <= 0) return [...more, ...list.slice(i)]
+      if (!provider || !room() || left <= 0) return [...more, ...list.slice(i)]
       try {
         const size = Math.min(limits.batch, left)
         const { claimed } = await processTenant(env, item.tenant, item.modules, provider, now, size)

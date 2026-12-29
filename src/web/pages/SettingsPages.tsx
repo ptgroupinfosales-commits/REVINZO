@@ -34,6 +34,14 @@ const SECTIONS: { key: string; label: MessageKey; permission?: Permission; page:
   { key: 'account', label: 'settings.account', page: () => <AccountSettings /> },
 ]
 
+const GROUPS: { label: MessageKey; keys: string[] }[] = [
+  { label: 'settings.group.business', keys: ['business', 'services', 'team', 'sync'] },
+  { label: 'settings.group.messages', keys: ['messaging', 'privacy'] },
+  { label: 'settings.group.security', keys: ['security', 'audit'] },
+  { label: 'settings.group.plan', keys: ['plan', 'modules', 'lab'] },
+  { label: 'settings.group.me', keys: ['account'] },
+]
+
 export function SettingsPage() {
   const { section } = useParams()
   const { t } = useI18n()
@@ -45,16 +53,28 @@ export function SettingsPage() {
     return (
       <>
         <PageHead title={t('nav.settings')} />
-        <ul className="list">
-          {visible.map((s) => (
-            <li key={s.key}>
-              <Link to={`/settings/${s.key}`}>
-                <strong>{t(s.label)}</strong>
-                <span aria-hidden="true">→</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
+        <div className="settings-groups">
+          {GROUPS.map((g) => {
+            const items = g.keys.flatMap((k) => visible.find((s) => s.key === k) ?? [])
+            return (
+              items.length > 0 && (
+                <section key={g.label}>
+                  <h2 className="section-title">{t(g.label)}</h2>
+                  <ul className="list">
+                    {items.map((s) => (
+                      <li key={s.key}>
+                        <Link to={`/settings/${s.key}`}>
+                          <strong>{t(s.label)}</strong>
+                          <span aria-hidden="true">→</span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )
+            )
+          })}
+        </div>
       </>
     )
   }

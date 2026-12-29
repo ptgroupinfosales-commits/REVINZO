@@ -69,6 +69,18 @@ Read again: accounts, email links, two-step sign-in, consent, merging, delivery,
 | On TEST, whoever signs up can open the sign-up link in the same browser, so an address on TEST proves nothing | Low | Accepted: invented people only, behind the access code; does not exist in production or with real email |
 | Consent brought in by an import is taken from the file | Low | Accepted: evidence is stored, and it never lifts an opt-out |
 
+## Review of 29 December 2026: plans, simulations, adapters
+
+- Only platform administrators set plans, and both sides log it. A business can only ask. Requests carry no price and no contact details.
+- Simulations have one table of their own. A test compares nine real tables before and after, and another refuses any other table in the code.
+- The simulated email of a new account is shown only to the browser that signed up (signed cookie, one hour) or to the signed-in person,
+  and never in production or with a real transport.
+- Real messages have several locks: a constant in the code, two settings, complete secrets and, outside production, a list of allowed
+  recipients. An incomplete setup sends nothing; messages wait. Provider answers are never stored or logged.
+- After a timeout a message ends as failed instead of being sent twice.
+
+Done by the developer (an AI). It is not an independent review.
+
 ## Before production
 
 Independent review · data processing agreement and privacy text · rate limits on the Cloudflare edge · alerts on errors ·

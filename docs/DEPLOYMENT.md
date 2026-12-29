@@ -1,7 +1,7 @@
 # Deployment
 
 **TEST runs on the Cloudflare Free plan as a demo since 29 December 2026:** <https://revinzo-test.revinzo.workers.dev>, in the separate account
-`REVINZO-TEST`. Database `revinzo-test-db` (Western Europe), migrations 0001 to 0010, invented demo data. PRODUCTION does not exist.
+`REVINZO-TEST`. Database `revinzo-test-db` (Western Europe), migrations 0001 to 0012, invented demo data. PRODUCTION does not exist.
 
 **The owner still has to choose `TEST_ACCESS_CODE`.** The first value was random and was not kept. In the Cloudflare dashboard: Worker
 `revinzo-test`, *Settings*, *Variables and Secrets*, edit `TEST_ACCESS_CODE`, at least 16 characters.
@@ -119,6 +119,12 @@ npm run test-env:seed
 3. With separate approval, set `EMAIL_LIVE` to `true`. TEST then reaches only the addresses in `EMAIL_ALLOWED_RECIPIENTS`.
 
 An incomplete setup sends nothing; it never falls back silently.
+
+## Messages to customers, not possible yet
+
+Settings alone cannot switch them on. After the owner approves, a reviewed commit sets `REAL_MESSAGES_APPROVED` in `src/worker/providers/registry.ts`,
+corrects the "Simulated sending" badge, and removes the refusal in `scripts/check-test-env.mjs`. Then `MESSAGE_PROVIDER=live`, `MESSAGES_LIVE=true`, and as
+secrets the Brevo or Twilio values, plus `MESSAGE_ALLOWED_RECIPIENTS` outside production.
 
 ## PRODUCTION
 

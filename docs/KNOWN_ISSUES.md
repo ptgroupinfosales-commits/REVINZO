@@ -4,7 +4,10 @@
 
 - Messages are never really sent. The mock provider only records them.
 - ABOOKBEAUTY is a demo adapter with invented data. There is no real connection.
-- 8 of the 22 modules are not built; see ROADMAP.
+- 8 of the 22 modules are not built; see ROADMAP. Simulations show the idea with invented people. Their suggested replies are fixed rules, not AI.
+- Plans have limits but no prices, invoices or payment. The limits are a proposal; the owner of REVINZO decides.
+- Brevo campaign email and Twilio SMS are written and tested with invented answers only. The code refuses to use them. Not written: WhatsApp,
+  payment and AI, because the provider, the costs and the rules still have to be chosen. A real email campaign also needs bounce handling.
 - Account emails and confirmations are simulated. The Brevo adapter was tested with invented answers, never with Brevo itself.
 - Invitation links are passed on by hand.
 - A single user account can only be deleted together with its business.
@@ -25,8 +28,8 @@
 - The first business you sign in to is your oldest one.
 - Someone can block an account for 15 minutes with ten wrong passwords.
 - Light theme only.
-- When a business requires two-step sign-in, someone who came through an invitation must confirm their email address first. On TEST that email
-  is simulated and cannot be opened there, so require it on TEST only when everyone already uses it.
+- When a business requires two-step sign-in, someone who came through an invitation must confirm their email address first. On TEST the simulated
+  email is shown to that person in the app.
 - Security events are shown in the app. No message is sent about them.
 - Points are counted when someone looks at them, so there is no job for it. Points expire only when the owner sets a time; the customer sees
   the day on the card page, but gets no message about it.
@@ -40,6 +43,10 @@
 - A comparison group needs at least 30 customers in each group before the app draws a conclusion.
 - Months in the reports follow the present clock of the business, so a visit around midnight can fall in the next month after a clock change.
 - New kinds of automatic messages are not added to existing businesses by themselves; choose them under Automatic messages.
+
+- Customer and member limits are checked just before saving. Two people saving at the same moment can go over by one.
+- Messages of a month are counted from the day this version was installed.
+- Several people of one business share one simulation.
 
 ## Scale
 

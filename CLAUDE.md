@@ -9,7 +9,7 @@ React + Vite app (`src/web`), Hono API on Cloudflare Workers with D1 (`src/worke
   the owner's explicit permission.
 - Push to `develop/revinzo-v1`. Never merge into `main` yourself.
 - Never delete a test or weaken a security check to get a green run.
-- Unfinished modules stay `planned` in `src/shared/modules.ts`. Never present rules as AI or predictions.
+- Unfinished modules stay `planned` or `simulated` in `src/shared/modules.ts`. Never present rules as AI or predictions.
 
 ## Commands
 

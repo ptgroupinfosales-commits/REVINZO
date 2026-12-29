@@ -21,7 +21,8 @@ export function configProblems(test, production) {
   const paid = test.vars?.WORKER_PLAN === 'paid'
   must(paid === (test.limits?.cpu_ms > 0), 'WORKER_PLAN "paid" and limits.cpu_ms belong together: use both, or neither on the Free plan.')
   must(test.vars?.EMAIL_LIVE !== 'true', 'Real email is switched on. TEST needs the owner\'s approval for that.')
-  for (const name of ['APP_SECRET', 'TEST_ACCESS_CODE', 'BREVO_API_KEY', 'EMAIL_SENDER_ADDRESS', 'EMAIL_ALLOWED_RECIPIENTS']) {
+  must((test.vars?.MESSAGE_PROVIDER ?? 'mock') === 'mock' && !('MESSAGES_LIVE' in (test.vars ?? {})), 'Messages to customers must stay simulated on TEST.')
+  for (const name of ['TWILIO_ACCOUNT_SID', 'TWILIO_KEY_SID', 'TWILIO_KEY_SECRET', 'TWILIO_SERVICE_SID', 'APP_SECRET', 'TEST_ACCESS_CODE', 'BREVO_API_KEY', 'EMAIL_SENDER_ADDRESS', 'EMAIL_ALLOWED_RECIPIENTS']) {
     must(!(name in (test.vars ?? {})), `${name} is in wrangler.jsonc. Remove it and use "wrangler secret put".`)
   }
   return problems

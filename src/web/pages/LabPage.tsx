@@ -30,7 +30,7 @@ export function LabPage() {
   const body = { bookings: Bookings, started: Started, inbox: Inbox, wallet: Wallet, channels: Channels, brand: Brand }[view]
   const Body = body
   return (
-    <div className="stack">
+    <div className="stack lab">
       <Notice
         tone="warn"
         action={
@@ -45,8 +45,10 @@ export function LabPage() {
       <p className="hint">
         {SHOWS[view].map((k) => MODULES[k].name).join(', ')}. {t(`lab.about.${view}`)} {t(`lab.needs.${view}`)}
       </p>
-      <ErrorNotice error={error} />
-      <div role="status">{result?.refused ? <Refused reason={result.refused} /> : result && result.sent > 0 && <Notice tone="good">{t('lab.sent', { n: result.sent })}</Notice>}</div>
+      <div role="status" className="lab-result">
+        {result?.refused ? <Refused reason={result.refused} /> : result && result.sent > 0 && <Notice tone="good">{t('lab.sent', { n: result.sent })}</Notice>}
+        <ErrorNotice error={error} />
+      </div>
       <Load {...data}>{(d) => <Body s={result?.state ?? d.state} busy={busy} act={act} />}</Load>
     </div>
   )
@@ -293,7 +295,7 @@ function Channels({ s, busy, act }: Props) {
   const { t, number } = useI18n()
   return (
     <Card title={t('lab.view.channels')}>
-      <ul className="status-bars">
+      <ul className="status-bars month-bars">
         {CHANNELS.map((c) => {
           const { limit, used } = s.channels[c]
           return (

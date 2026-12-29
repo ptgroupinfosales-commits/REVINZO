@@ -69,6 +69,7 @@ describe('the check before a TEST deployment', () => {
     expect(configProblems(config('revinzo-test', id, { WORKER_PLAN: 'paid' }), production)).toHaveLength(1)
     expect(configProblems({ ...config('revinzo-test', id, { WORKER_PLAN: 'paid' }), limits: { cpu_ms: 5000 } }, production)).toEqual([])
     expect(configProblems(config('revinzo-test', id, { EMAIL_LIVE: 'true' }), production)).toHaveLength(1)
+    expect(configProblems(config('revinzo-test', id, { MESSAGE_PROVIDER: 'live' }), production)).toHaveLength(1)
     expect(configProblems(config('something-else', id), production).length).toBeGreaterThan(0)
   })
   it('notices an account that is shared with another product', () => {

@@ -7,7 +7,7 @@ Browser ── one origin ──► Cloudflare Worker
                             └─ every minute: care planning, outbox, clean-up
                                                      │
                                                      ▼
-                                       MessageProvider (mock only)
+                                       MessageProvider (chosen in providers/registry.ts, mock only)
 
 Account emails and consent confirmations: EmailTransport (simulated, or Brevo)
 ```
@@ -55,14 +55,18 @@ it is retried only when the provider supports idempotency keys; otherwise it end
 
 ## Extension points
 
-- **Message channel** — implement `providers/message-provider.ts`. A real provider needs an official API, credentials and the
-  owner's permission. The email header `List-Unsubscribe` must use `/api/public/unsubscribe/<token>` (one-click POST);
+- **Message channel** — add a `ChannelProvider` in `providers/live-providers.ts` and choose it in `providers/registry.ts`. Brevo email and
+  Twilio SMS are written but locked: `REAL_MESSAGES_APPROVED` is `false` in the code, so no setting can switch them on. The email header `List-Unsubscribe` must use `/api/public/unsubscribe/<token>` (one-click POST);
   `/u/<token>` is the page for people.
 - **Account email** — implement `email/transport.ts`. Return a code, never the provider's answer, because it can contain addresses.
-- **Booking system** — implement `providers/sync-adapter.ts`. The sync service handles matching,
+- **Booking system** — implement `providers/sync-adapter.ts`. `http-booking-adapter.ts` reads a format that REVINZO proposes; nobody has agreed
+  to it and nothing uses it. The sync service handles matching,
   duplicates, errors and data age.
 - **Module** — add it to `src/shared/modules.ts`, guard its routes with `requireModule`, add a migration and texts. The server
-  refuses to enable a module that is still `planned`.
+  refuses to enable a module that is `planned` or `simulated`.
+- **Simulation of a module** — pure steps in `src/shared/domain/lab.ts`, one state per business in `lab_states`. It reads and writes no other
+  table, and `/api/lab` answers 404 in production.
+- **Plan** — limits and modules per plan are in `src/shared/plans.ts`. A business without a row in `subscriptions` is a pilot without limits.
 - **Language** — add the code to `LANGUAGES` and a dictionary; the compiler lists what is missing.
 
 ## Recovery

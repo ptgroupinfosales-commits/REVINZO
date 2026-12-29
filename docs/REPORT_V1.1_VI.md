@@ -20,6 +20,11 @@ chỉ chứa dữ liệu giả. Chưa có production, chưa gửi email thật, 
 | Nhiều doanh nghiệp | Xem chung một trang, tự thêm doanh nghiệp, dữ liệu tách riêng |
 | Bảo mật của nhóm | Chủ có thể bắt buộc cả nhóm đăng nhập hai bước, xem lần đăng nhập sai và sự kiện bảo mật |
 | Góp ý và đánh giá | Giao người phụ trách, ghi chú, trả lời khách (mô phỏng); mọi khách đều thấy liên kết đánh giá như nhau |
+| Gói dịch vụ | 4 gói đề xuất với giới hạn khách, thành viên, tin nhắn và tính năng. Chủ gửi yêu cầu, quản trị viên duyệt. Chưa có giá và thanh toán |
+| Quản trị nền tảng | Tìm doanh nghiệp, lọc yêu cầu, đặt gói và ngày hết hạn, nhật ký thao tác |
+| Mô phỏng | Thử 8 mô-đun chưa xây dựng với người không có thật, tách hẳn khỏi dữ liệu của bạn |
+| Tốc độ | Đo với 1.000, 10.000 và 50.000 khách; trang tổng quan ở 10.000 khách nhanh hơn khoảng 4 lần |
+| Kết nối thật | Bộ kết nối Brevo và Twilio đã viết nhưng bị khóa trong mã nguồn, chưa từng gửi thật |
 | Tác vụ nền | Có giới hạn theo gói Cloudflare, tự tiếp tục khi dở dang, chia lượt công bằng giữa các doanh nghiệp |
 | Môi trường TEST | Đã cấu hình `revinzo-test` và `revinzo-test-db`, có mã truy cập cho người thử nghiệm và bước kiểm tra trước khi triển khai |
 
@@ -28,8 +33,8 @@ chỉ chứa dữ liệu giả. Chưa có production, chưa gửi email thật, 
 | Kiểm tra | Kết quả |
 | --- | --- |
 | Typecheck, lint | Không lỗi |
-| Unit và integration | 257/257 đạt |
-| Trình duyệt (máy tính và điện thoại, bốn ngôn ngữ) | 38/38 đạt |
+| Unit và integration | 285/285 đạt |
+| Trình duyệt (máy tính và điện thoại, bốn ngôn ngữ) | 40/40 đạt |
 | Build, dry-run cho TEST | Đạt |
 | `npm audit` | 0 lỗ hổng đã biết |
 
@@ -57,12 +62,13 @@ Việc rà soát do chính bên phát triển (một AI) thực hiện. **Đây 
 
 - Bản TEST mới được thử bởi một người với ít dữ liệu. Bộ kết nối Brevo chưa từng gọi đến Brevo thật.
 - Nhiều yêu cầu giả từ nhiều mạng có thể dùng hết hạn mức email trong ngày. Cần chặn thêm ở Cloudflare trước khi mở đăng ký công khai.
+- Với khoảng 50.000 khách, gói Free chỉ đủ cho khoảng 100 lượt xem trang tổng quan mỗi ngày (ước tính).
 - Bản dịch tiếng Việt, Hà Lan và Slovakia chưa được người bản ngữ kiểm tra.
-- 8 trong 22 mô-đun chưa được xây dựng.
+- 8 trong 22 mô-đun mới chỉ có mô phỏng. Chưa có giá và thanh toán.
 
 ## Cần bạn thực hiện
 
-1. **Tự đặt `TEST_ACCESS_CODE`** (ít nhất 16 ký tự) trong Cloudflare: Worker `revinzo-test` → Settings → Variables and Secrets.
+1. Quyết định tên, giới hạn và giá của các gói dịch vụ.
 2. Gia hạn API token trước 05/01/2027 nếu còn cần triển khai. Bản demo đang chạy không cần token.
 3. Sau này: tài khoản Brevo và địa chỉ người gửi đã xác minh.
 4. Xem Pull Request.

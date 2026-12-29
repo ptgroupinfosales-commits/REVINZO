@@ -22,6 +22,14 @@ export interface Env {
   EMAIL_LIVE?: string
   /** Outside production real email only goes to these addresses, separated by commas. */
   EMAIL_ALLOWED_RECIPIENTS?: string
+  /** Messages to customers. 'mock' (default) contacts nobody. Anything else is refused by `providers/registry.ts` today. */
+  MESSAGE_PROVIDER?: string
+  MESSAGES_LIVE?: string
+  MESSAGE_ALLOWED_RECIPIENTS?: string
+  TWILIO_ACCOUNT_SID?: string
+  TWILIO_KEY_SID?: string
+  TWILIO_KEY_SECRET?: string
+  TWILIO_SERVICE_SID?: string
   /** TEST only: testers enter this once per device before anything else works. */
   TEST_ACCESS_CODE?: string
 }

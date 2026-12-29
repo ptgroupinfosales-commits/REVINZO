@@ -42,7 +42,7 @@ export function PlanSettings() {
             {d.ended && <Notice tone="warn">{t('plan.ended', { plan: t(`plan.${d.ended}`), date: date(lastDay(d.validUntil!), 'UTC') })}</Notice>}
             {!d.ended && d.validUntil && <p>{t('plan.until', { date: date(lastDay(d.validUntil), 'UTC') })}</p>}
             {d.plan === 'pilot' && <p>{t('plan.pilotHint')}</p>}
-            <ul className="status-bars">
+            <ul className="status-bars month-bars">
               {LIMITS.map((k) => {
                 const max = PLANS[d.plan][k]
                 const full = max !== null && d.used[k] >= max
@@ -94,7 +94,7 @@ export function PlanSettings() {
                         <li key={k}>{PLANS[p][k] === null ? t(`plan.no.${k}`) : t(`plan.up.${k}`, { max: number(PLANS[p][k]) })}</li>
                       ))}
                     </ul>
-                    {before && <p className="hint">{t('plan.allOf', { plan: t(`plan.${before}`) })}</p>}
+                    {before && <p className="hint">{t(added.length ? 'plan.allOf' : 'plan.sameAs', { plan: t(`plan.${before}`) })}</p>}
                     <ul className="facts-list">
                       {added.map((k) => (
                         <li key={k}>{MODULES[k].name}</li>
