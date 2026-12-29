@@ -21,4 +21,10 @@ merged). `git log -1` shows the latest commit. Nothing is deployed.
 5. Native speakers check the Vietnamese, Dutch and Slovak texts, account emails included.
 6. Owner reviews the pull request.
 
+## Cloud sessions of Claude Code
+
+A personal environment named **REVINZO** exists since 29 December 2026 and can reach `api.cloudflare.com`. It has no token yet; one could not be saved from the
+session. The owner adds it in the settings of that environment, under *Network secrets*: host `api.cloudflare.com`, type bearer. Commands then need
+`NODE_USE_ENV_PROXY=1` and any placeholder in `CLOUDFLARE_API_TOKEN`, because the proxy fills in the real token. Not tried yet.
+
 Before any new work: `npm install`, `npm run check`, `npm run test:e2e`. Never merge into `main` or deploy production without the owner.
