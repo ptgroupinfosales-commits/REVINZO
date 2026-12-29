@@ -35,7 +35,7 @@ Files are in `test/integration` unless they start with `e2e` or `test/unit`.
 | Campaign cancellation | `messaging` "cancels a scheduled campaign", "cancels in the middle of sending"; `e2e/messaging` |
 | Emergency shutdown | `messaging` "stops everything at once", "has a platform-wide stop"; `e2e/messaging` |
 | QR landing pages | `qr-sync` "has a permanent code and a public page"; `e2e/messaging` |
-| Phone, tablet, desktop | `e2e/layout`: 38 pages in 4 languages on a phone, a tablet upright and sideways, and a desktop, without sideways scrolling, script errors or blocked content |
+| Phone, tablet, desktop | `e2e/layout`: 38 pages, and 6 for administrators and resellers, in 4 languages on a phone, a tablet upright and sideways, and a desktop, without sideways scrolling, script errors or blocked content |
 | Database migrations | `qr-sync` "are applied, repeatable and leave a consistent database"; `test/unit/migrations`: every step from the first version with data, broken off half way, same structure as new |
 | Data export and deletion | `customers` "exports everything about one person", "erases a person everywhere"; `e2e/crm` |
 | Stale sync protection | `messaging` "holds back visit-based messages while data is stale"; `e2e/messaging` |
@@ -67,6 +67,7 @@ Files are in `test/integration` unless they start with `e2e` or `test/unit`.
 | Free plan limits, daily limit, continuing where a run stopped | `jobs` |
 | Stored return status equals the rules, also after every kind of change | `scale`, compared with `test/reference/retention.ts` |
 | Plans: limits, end date, requests, administration | `plans`; `e2e/account` |
+| Prices and limits set by an administrator, agreed prices, trials, limits at the same moment, resellers and their separation | `catalog`; `e2e/reseller` |
 | Simulations: isolation, not in production, no real records | `lab`; `test/unit/lab`; `e2e/lab` |
 | Real adapters stay locked; invented answers | `test/unit/providers` |
 | Confirming an invitation and a sign-up with simulated email | `hosted`, `account-email`; `e2e/account` |
@@ -80,8 +81,8 @@ Files are in `test/integration` unless they start with `e2e` or `test/unit`.
 | Check | Result |
 | --- | --- |
 | Types and lint | No errors, no warnings |
-| Unit and integration | 311 of 311 passed |
-| End to end | 67 of 67 passed |
+| Unit and integration | 327 of 327 passed |
+| End to end | 73 of 73 passed |
 | Build, dry-run for TEST | Passed |
 | `npm audit` | 0 known vulnerabilities |
 
@@ -91,7 +92,9 @@ well. One was a mistake in the test. No test was removed or weakened to pass.
 
 ## Going back, tried on 29 December 2026
 
-- The previous version of the code (`b9af86a`) ran its own tests on the database with migration 0013: 284 of 285 passed. The one failure compares the list
+- The version before migration 0014 (`95fb872`) ran its own tests on the database with it: 309 of 311 passed. The two
+  failures compare the list of migration names and of shared tables. The code can be rolled back without touching the database.
+- The version before migration 0013 (`b9af86a`) ran its own tests on the database with migration 0013: 284 of 285 passed. The one failure compares the list
   of migration names. The code can therefore be rolled back without touching the database.
 - A local export was restored into an empty database: 50 tables and 897 rows were identical, the structure too. This was not tried on hosted TEST.
 

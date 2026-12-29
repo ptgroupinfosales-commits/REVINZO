@@ -10,7 +10,8 @@ permission. Every message needs consent and an owner's approval.
 | Staff | See and edit customers, visits and consent; confirm QR check-ins |
 | Manager | Also: growth, imports, prepare campaigns and automatic messages, feedback, QR page, sync, **stop** sending |
 | Owner | Also: approve messages, resume sending, export and delete data, settings, team, audit log |
-| Platform administrator | Businesses, plans, modules, own activity log and the platform-wide stop. No access to customer records or messages |
+| Reseller | A separate area: name, plan, price and estimated commission of the businesses that joined. No customers, messages or team |
+| Platform administrator | Businesses, prices, plans, modules, resellers, own activity log and the platform-wide stop. No access to customer records or messages |
 
 ## Features
 
@@ -33,18 +34,31 @@ permission. Every message needs consent and an owner's approval.
 
 ## Plans
 
-A proposal without prices. No payment is built; the owner of a business asks for a plan and a platform administrator sets it.
+**Provisional prices, for TEST only. Nothing is charged.** The owner of a business asks for a plan and a platform administrator sets it. Prices, limits,
+modules and whether a plan is offered are changed under Platform → Plans and prices. The table shows the values at the start, without VAT.
 
-| Plan | Customers | Team members | Messages per month | Modules |
-| --- | --- | --- | --- | --- |
-| Pilot (every business until a plan is set) | No limit | No limit | No limit | All that are built |
-| Free | 100 | 2 | 100 | QR, analytics, and the basics every business has |
-| Starter | 1,000 | 5 | 1,000 | Also growth, rebooking, care, feedback, reviews |
-| Growth | 10,000 | 15 | 10,000 | Also loyalty, referral, sync |
-| Pro | No limit | No limit | 50,000 | Same as Growth |
+| Plan | Per month | Per year | Customers | Team members | Messages per month | Modules |
+| --- | --- | --- | --- | --- | --- | --- |
+| Pilot (every business until a plan is set) | – | – | No limit | No limit | No limit | All that are built |
+| Free | €0 | – | 100 | 2 | 100 | QR, analytics, and the basics every business has |
+| Starter | €19 | €190 | 1,000 | 5 | 1,000 | Also growth, rebooking, care, feedback, reviews |
+| Growth | €39 | €390 | 10,000 | 15 | 10,000 | Also loyalty, referral, sync |
+| Pro | €79 | €790 | No limit | No limit | 50,000 | Same as Growth |
 
 A smaller or ended plan never deletes anything: existing customers and members stay, only new ones are refused. After its last day a plan
 becomes Free. An administrator can still switch single modules on or off for one business.
+
+- **New limits** count at once for every business on the plan. **Agreed prices** stay with the business; a new list price does not change them.
+- **Trial**: free, needs a last day, then becomes Free. An administrator can let new businesses start with one; the standard is still the pilot.
+- From 14 days before the end, or when customers or messages reach 90 %, the owner sees a notice on the overview.
+- Going back to Free is the way to cancel. Payment, invoices and automatic renewal are not built.
+
+## Resellers
+
+- A platform administrator adds a reseller, their commission and the people with access. Those need a confirmed address and two-step sign-in.
+- A business joins through the sign-up link of the reseller or by entering the code itself, and can leave at any time.
+- The commission is an estimate per month: agreed price × percentage, for the agreed number of months. Trials, own, suspended and ended
+  businesses count as zero. Nothing is paid out. Coming back to the same reseller does not start the months again.
 
 ## Return rules
 

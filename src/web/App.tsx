@@ -47,6 +47,7 @@ const CardPage = lazy(() => import('./pages/PublicPages').then((m) => ({ default
 const QrPage = lazy(() => import('./pages/QrPage').then((m) => ({ default: m.QrPage })))
 const SettingsPage = lazy(() => import('./pages/SettingsPages').then((m) => ({ default: m.SettingsPage })))
 const TwoStepNeededPage = lazy(() => import('./pages/SecurityPage').then((m) => ({ default: m.TwoStepNeededPage })))
+const ResellerPage = lazy(() => import('./pages/ResellerPage').then((m) => ({ default: m.ResellerPage })))
 const PlatformPage = lazy(() => import('./pages/PlatformPage').then((m) => ({ default: m.PlatformPage })))
 
 const Loading = () => {
@@ -71,7 +72,7 @@ function Root() {
 }
 
 /** Decides which part of the app a visitor may see. The server enforces it; this only avoids dead ends. */
-function Gate({ need }: { need: 'guest' | 'business' | 'platform' }) {
+function Gate({ need }: { need: 'guest' | 'business' | 'platform' | 'reseller' }) {
   const { me, failed, refresh } = useSession()
   const { t } = useI18n()
   if (me === undefined) {
@@ -88,8 +89,10 @@ function Gate({ need }: { need: 'guest' | 'business' | 'platform' }) {
   if (need === 'guest') return me ? <Navigate to="/" replace /> : <Pages />
   if (!me) return <Navigate to="/login" replace />
   if (need === 'platform') return me.user.isPlatformAdmin ? <Pages /> : <Navigate to="/" replace />
+  if (need === 'reseller') return me.reseller ? <Pages /> : <Navigate to="/" replace />
   if (!me.business || me.business.status === 'suspended') {
     if (!me.business && me.user.isPlatformAdmin) return <Navigate to="/platform" replace />
+    if (!me.business && me.reseller) return <Navigate to="/reseller" replace />
     return (
       <div className="center">
         <Logo />
@@ -153,7 +156,8 @@ const router = createBrowserRouter([
           { path: '/signup', element: <SignupPage /> },
         ],
       },
-      { element: <Gate need="platform" />, children: [{ path: '/platform', element: <PlatformPage /> }] },
+      { element: <Gate need="platform" />, children: [{ path: '/platform/:section?', element: <PlatformPage /> }] },
+      { element: <Gate need="reseller" />, children: [{ path: '/reseller', element: <ResellerPage /> }] },
       {
         element: <Gate need="business" />,
         children: [

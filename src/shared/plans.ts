@@ -1,16 +1,23 @@
-import { MODULE_KEYS, type ModuleKey } from './modules'
+import { isBuilt, MODULE_KEYS, moduleDef, type ModuleKey } from './modules'
 
 /**
- * What a business may use. The numbers are a proposal; prices and payment do not exist yet.
+ * Plans a business can have. Prices and limits are in the table `plan_catalog`, where a platform administrator changes them.
  * `pilot` has everything and no limits. It is what a business has while nobody has chosen a plan for it.
  */
 export const PLAN_KEYS = ['pilot', 'free', 'starter', 'growth', 'pro'] as const
 export type PlanKey = (typeof PLAN_KEYS)[number]
-/** What an owner can ask for. */
-export const OFFERED_PLANS = ['free', 'starter', 'growth', 'pro'] as const satisfies readonly PlanKey[]
+/** Plans with a row in the catalogue. */
+export const CATALOG_PLANS = ['free', 'starter', 'growth', 'pro'] as const satisfies readonly PlanKey[]
+export type CatalogPlan = (typeof CATALOG_PLANS)[number]
+export const PAID_PLANS = ['starter', 'growth', 'pro'] as const satisfies readonly PlanKey[]
+export const PERIODS = ['month', 'year'] as const
+export type Period = (typeof PERIODS)[number]
 export const DEFAULT_PLAN: PlanKey = 'pilot'
 /** What remains when a plan has ended. */
 export const FALLBACK_PLAN: PlanKey = 'free'
+export const CURRENCY = 'EUR'
+/** From this many days before the end, owner and administrator see that a plan ends. */
+export const ENDING_DAYS = 14
 
 export interface PlanLimits {
   /** Null means no limit. */
@@ -18,25 +25,57 @@ export interface PlanLimits {
   members: number | null
   messagesPerMonth: number | null
 }
+export const LIMIT_KEYS = ['customers', 'members', 'messagesPerMonth'] as const satisfies readonly (keyof PlanLimits)[]
 export interface Plan extends PlanLimits {
   modules: readonly ModuleKey[]
 }
-
-const BASE: ModuleKey[] = ['crm', 'consent', 'security', 'saas', 'qr', 'analytics']
-const STARTER: ModuleKey[] = [...BASE, 'growth', 'care', 'rebook', 'feedback', 'reviews']
-const GROWTH: ModuleKey[] = [...STARTER, 'loyalty', 'referral', 'sync']
-
-export const PLANS: Record<PlanKey, Plan> = {
-  pilot: { customers: null, members: null, messagesPerMonth: null, modules: MODULE_KEYS },
-  free: { customers: 100, members: 2, messagesPerMonth: 100, modules: BASE },
-  starter: { customers: 1000, members: 5, messagesPerMonth: 1000, modules: STARTER },
-  growth: { customers: 10_000, members: 15, messagesPerMonth: 10_000, modules: GROWTH },
-  pro: { customers: null, members: null, messagesPerMonth: 50_000, modules: MODULE_KEYS },
+export interface CatalogEntry extends Plan {
+  plan: CatalogPlan
+  /** Cents without VAT. Provisional: nothing is charged. */
+  priceMonth: number
+  /** Null: not offered per year. */
+  priceYear: number | null
+  offered: boolean
+  /** Rises with every change, so two administrators do not overwrite each other. */
+  revision: number
 }
+
+/** Core modules belong to every plan; modules that are not built cannot be part of one. */
+export const CORE_MODULES = MODULE_KEYS.filter((k) => moduleDef(k).core)
+export const PLAN_MODULES = MODULE_KEYS.filter((k) => !moduleDef(k).core && isBuilt(k))
+
+export const PILOT: Plan = { customers: null, members: null, messagesPerMonth: null, modules: MODULE_KEYS }
 
 /** The plan that counts today. An ended plan becomes the free one; nothing is deleted. */
 export const currentPlan = (plan: string | null, validUntil: string | null, now: string): PlanKey => {
   if (plan === null) return DEFAULT_PLAN
   if (validUntil !== null && validUntil <= now) return FALLBACK_PLAN
   return (PLAN_KEYS as readonly string[]).includes(plan) ? (plan as PlanKey) : FALLBACK_PLAN
+}
+
+export const perMonth = (price: number, period: Period): number => (period === 'year' ? price / 12 : price)
+
+/** Modules a plan needs besides the chosen ones, for example loyalty for referral. */
+export const missingModules = (modules: readonly ModuleKey[]): ModuleKey[] => {
+  const all = new Set<string>([...CORE_MODULES, ...modules])
+  return [...new Set(modules.flatMap((m) => moduleDef(m).dependsOn))].filter((d) => !all.has(d)) as ModuleKey[]
+}
+
+export interface CommissionInput {
+  plan: PlanKey
+  /** Agreed price per period, in cents. */
+  price: number | null
+  period: Period
+  trial: boolean
+  active: boolean
+  linkedAt: string
+  /** Somebody of the reseller owns this business. */
+  own: boolean
+}
+/** Cents per month, as an orientation. Nothing is paid out. */
+export function commission(b: CommissionInput, r: { percent: number; months: number }, now: Date): number {
+  if (b.own || b.trial || !b.active || !b.price || !(PAID_PLANS as readonly string[]).includes(b.plan)) return 0
+  const end = new Date(b.linkedAt)
+  end.setUTCMonth(end.getUTCMonth() + r.months)
+  return now < end ? Math.round((perMonth(b.price, b.period) * r.percent) / 100) : 0
 }

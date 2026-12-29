@@ -63,6 +63,7 @@ export interface AppContext {
   Variables: {
     user: User
     tokenHash: string
+    reseller: { id: string; name: string; code: string; percent: number; months: number }
     csrfToken: string
     /** Set by requireTenant. */
     tenant: Tenant

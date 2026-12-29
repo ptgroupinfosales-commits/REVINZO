@@ -1,4 +1,6 @@
+import { execFileSync } from 'node:child_process'
 import { expect, type Page } from '@playwright/test'
+import { totpCode } from '../src/worker/lib/totp'
 
 export const PASSWORD = 'correct-horse-battery'
 export const ORIGIN = 'http://localhost:4173'
@@ -6,7 +8,7 @@ let seq = 0
 export const unique = () => `${Date.now().toString(36)}${process.env.TEST_WORKER_INDEX ?? ''}x${++seq}`
 
 /** Same session as the page, so a test can set things up quickly and then use the real interface. */
-export async function api<T = Record<string, unknown>>(page: Page, method: 'GET' | 'POST' | 'PUT', path: string, data?: unknown): Promise<T> {
+export async function api<T = Record<string, unknown>>(page: Page, method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, data?: unknown): Promise<T> {
   const me = await page.request.get('/api/auth/me')
   const csrf = me.ok() ? ((await me.json()) as { csrfToken: string }).csrfToken : ''
   const res = await page.request.fetch(`/api${path}`, { method, data, headers: { Origin: ORIGIN, 'X-CSRF-Token': csrf } })
@@ -52,6 +54,16 @@ export async function dueCustomer(page: Page, serviceId: string, firstName: stri
   if (booked) await visit(5, 'booked')
   if (consent) await api(page, 'POST', `/customers/${id}/consents`, { channel: 'email', purpose: 'marketing', action: 'granted', evidence: 'Signed form' })
   return { id, email }
+}
+
+/** Turns on two-step sign-in, and appoints the person in the database when they run the platform. */
+export async function twoStep(page: Page, { email, admin = false }: { email: string; admin?: boolean }) {
+  const { secret } = await api<{ secret: string }>(page, 'POST', '/auth/two-step/setup', { password: PASSWORD })
+  await api(page, 'POST', '/auth/two-step/enable', { code: await totpCode(secret, Math.floor(Date.now() / 30_000)) })
+  if (!admin) return
+  const args = ['wrangler', 'd1', 'execute', 'DB', '--local', '--persist-to', '.wrangler/e2e-state', '--command', `UPDATE users SET is_platform_admin = 1 WHERE email = '${email}'`]
+  // The running server can hold the database for a moment.
+  await expect(() => void execFileSync('npx', args, { stdio: 'ignore' })).toPass({ timeout: 15_000 })
 }
 
 export async function signIn(page: Page, email: string) {

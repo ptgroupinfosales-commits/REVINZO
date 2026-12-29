@@ -2,8 +2,12 @@ import { useState } from 'react'
 import { Link, Navigate } from 'react-router'
 import { WeeklyVisits } from '../components/WeeklyVisits'
 import { GettingStarted } from '../components/GettingStarted'
-import { Button, ButtonLink, Card, Load, Notice, PageHead, TextField } from '../components/ui'
+import { Button, ButtonLink, Card, ErrorNotice, Load, Notice, PageHead, TextField } from '../components/ui'
 import { CountedAt, FreshnessNotice, ServiceRow } from '../components/shared'
+import type { PlanData } from './PlanPage'
+import type { TenantSettings } from '../../shared/settings'
+import { ENDING_DAYS, LIMIT_KEYS } from '../../shared/plans'
+import { lastDay } from '../components/plans'
 import { api } from '../lib/api'
 import { useAction, useApi } from '../lib/hooks'
 import { useI18n } from '../lib/i18n'
@@ -117,6 +121,7 @@ function GrowthOverview() {
           return (
             <div className="overview">
               <FreshnessNotice freshness={o.freshness} />
+              <PlanNotice />
               <GettingStarted o={o} />
               <Card title={t('overview.actions')}>
                 {o.totalCustomers === 0 ? (
@@ -173,6 +178,67 @@ function GrowthOverview() {
   )
 }
 
+/** Most messages point to one of these two, so they are asked before the first message. Both can wait. */
+function ContactLinks() {
+  const { t } = useI18n()
+  const data = useApi<{ settings: TenantSettings }>('/business/settings')
+  const { busy, error, run } = useAction()
+  const [state, setState] = useState<'same' | 'changed' | 'saved'>('same')
+  return (
+    <Card title={t('onboarding.links')}>
+      <Load {...data}>
+        {({ settings }) => (
+          <form
+            className="stack"
+            onChange={() => setState('changed')}
+            onSubmit={(e) => {
+              e.preventDefault()
+              const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>
+              void run(async () => {
+                const now = await api.get<{ settings: TenantSettings }>('/business/settings')
+                await api.put('/business/settings', { ...now.settings, contact: { ...now.settings.contact, ...f } })
+              }).then((ok) => ok && setState('saved'))
+            }}
+          >
+            <p>{t('onboarding.linksBody')}</p>
+            <TextField label={t('settings.bookingUrl')} name="bookingUrl" type="url" placeholder="https://" defaultValue={settings.contact.bookingUrl} error={error?.fields['contact.bookingUrl']} />
+            <TextField label={t('settings.reviewUrl')} name="reviewUrl" type="url" placeholder="https://" defaultValue={settings.contact.reviewUrl} error={error?.fields['contact.reviewUrl']} />
+            <ErrorNotice error={error} />
+            {state === 'saved' && <Notice tone="good">{t('common.saved')}</Notice>}
+            {state === 'changed' && (
+              <div className="actions">
+                <Button type="submit" variant="secondary" busy={busy}>
+                  {t('common.save')}
+                </Button>
+              </div>
+            )}
+          </form>
+        )}
+      </Load>
+    </Card>
+  )
+}
+
+/** Says early that a plan ends or is nearly full, to those who can do something about it. */
+function PlanNotice() {
+  const { t, date, number } = useI18n()
+  const { can } = useBusiness()
+  const { data: d } = useApi<PlanData>(can('settings.write') ? '/business/plan' : null)
+  if (!d) return null
+  const soon = !d.ended && d.validUntil && Date.parse(d.validUntil) - Date.now() < ENDING_DAYS * 86_400_000
+  const full = LIMIT_KEYS.find((k) => k !== 'members' && d.limits[k] !== null && d.used[k] >= d.limits[k] * 0.9)
+  if (!d.ended && !soon && !full) return null
+  return (
+    <Notice tone="warn" action={<ButtonLink to="/settings/plan" variant="secondary">{t('plan.see')}</ButtonLink>}>
+      {d.ended
+        ? t('plan.ended', { plan: t(`plan.${d.ended}`), date: date(lastDay(d.validUntil!), 'UTC') })
+        : soon
+          ? t(d.trial ? 'plan.trialEnds' : 'plan.endsSoon', { plan: t(`plan.${d.plan}`), date: date(lastDay(d.validUntil!), 'UTC') })
+          : `${t(`plan.limit.${full!}`)}: ${t('plan.usedOf', { used: number(d.used[full!]), max: number(d.limits[full!]!) })}`}
+    </Notice>
+  )
+}
+
 export function OnboardingPage() {
   const { t } = useI18n()
   const { business, refresh } = useBusiness()
@@ -219,6 +285,7 @@ export function OnboardingPage() {
             )}
           </Load>
         </Card>
+        <ContactLinks />
         <Card title={t('onboarding.customers')}>
           <p>{t('onboarding.customersBody')}</p>
           {error && <Notice tone="bad">{t('error.generic')}</Notice>}

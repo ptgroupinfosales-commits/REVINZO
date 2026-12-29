@@ -45,7 +45,7 @@ const GROUPS: { label: MessageKey; keys: string[] }[] = [
 export function SettingsPage() {
   const { section } = useParams()
   const { t } = useI18n()
-  const { can, has, business } = useBusiness()
+  const { me, can, has, business } = useBusiness()
   const visible = SECTIONS.filter((s) => (!s.permission || can(s.permission)) && (s.key !== 'sync' || has('sync')) && (s.key !== 'lab' || business.lab))
   const current = visible.find((s) => s.key === section)
   if (section && !current) return <Navigate to="/settings" replace />
@@ -69,6 +69,14 @@ export function SettingsPage() {
                         </Link>
                       </li>
                     ))}
+                    {g.label === 'settings.group.me' && me.reseller && (
+                      <li>
+                        <Link to="/reseller">
+                          <strong>{t('reseller.title')}</strong>
+                          <span aria-hidden="true">→</span>
+                        </Link>
+                      </li>
+                    )}
                   </ul>
                 </section>
               )

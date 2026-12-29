@@ -22,6 +22,8 @@ Số liệu lấy từ kết quả tìm kiếm ngày 29/12/2026, không mở đ�
 
 ## 2. Gói đề xuất
 
+**Trạng thái 29/12/2026:** các giá 0, 19, 39 và 79 € đang dùng trên TEST như giá tạm thời. Không thu tiền.
+
 Giá chưa gồm VAT. Trả năm: tặng 2 tháng.
 
 | | Free | Starter | Growth | Pro |
@@ -33,7 +35,7 @@ Giá chưa gồm VAT. Trả năm: tặng 2 tháng.
 | Tính năng | Hồ sơ, đồng ý, QR, phân tích | + Tăng trưởng, tin tự động, góp ý, link đánh giá | + Tích điểm, giới thiệu bạn, đồng bộ | Tất cả tính năng đã có |
 
 - Giới hạn khách, thành viên và tính năng khớp với ứng dụng hiện tại. Riêng số tin trong ứng dụng đang là 10.000 (Growth) và 50.000 (Pro). Tôi đề
-  xuất hạ xuống 5.000 và 20.000 vì chi phí email, xem mục 3. Tôi chưa đổi trong ứng dụng.
+  xuất hạ xuống 5.000 và 20.000 vì chi phí email, xem mục 3. Quản trị viên đổi được tại Nền tảng → Gói và giá.
 - \*Đã đo tới 50.000 khách mỗi cửa hàng. Trên mức đó cần thỏa thuận riêng.
 - Email vượt mức: 3 € cho mỗi 1.000 email.
 - Hết hạn gói thì về Free và không xóa dữ liệu. Ứng dụng đã làm như vậy.
@@ -68,11 +70,11 @@ Tôi chưa có số liệu tải thật để tính chính xác hơn.
 
 | Mô hình | Cách hoạt động | Đề xuất | Đã làm được chưa |
 | --- | --- | --- | --- |
-| Giới thiệu | Đối tác giới thiệu, REVINZO ký hợp đồng và hỗ trợ | 20 % doanh thu trong 12 tháng | Làm được bằng tay, chưa có theo dõi trong ứng dụng |
+| Giới thiệu | Đối tác giới thiệu, REVINZO ký hợp đồng và hỗ trợ | 20 % doanh thu trong 12 tháng | **Đã có:** liên kết và mã giới thiệu, khu vực đại lý, hoa hồng ước tính. Chưa chi trả |
 | Bán lại | Đại lý mua sỉ, tự xuất hóa đơn và hỗ trợ bước đầu | Giảm 30 %, từ 5 cửa hàng | Một phần: một tài khoản quản lý được nhiều cửa hàng |
 | Thương hiệu riêng | Tên, màu, tên miền của đại lý | 149 €/tháng gồm 5 cửa hàng Growth, thêm 20 €/cửa hàng | **Chưa.** Module 22 mới là mô phỏng |
 
-Nên bắt đầu với mô hình giới thiệu, vì không cần viết thêm mã. Chỉ bán thương hiệu riêng sau khi module 22 được làm thật. Đại lý xử lý dữ liệu khách của
+Nên bắt đầu với mô hình giới thiệu, vì ứng dụng đã hỗ trợ. Chỉ bán thương hiệu riêng sau khi module 22 được làm thật. Đại lý xử lý dữ liệu khách của
 cửa hàng, nên cần hợp đồng xử lý dữ liệu do luật sư kiểm tra.
 
 ## 5. Các bước ra mắt
@@ -84,6 +86,6 @@ cửa hàng, nên cần hợp đồng xử lý dữ liệu do luật sư kiểm 
 
 ## 6. Bạn cần quyết định
 
-- Đồng ý mức giá và số email của từng gói hay không.
+- Giữ mức giá tạm thời hay đổi, và số email của gói Growth và Pro.
 - Ra mắt ở nước nào trước. Hà Lan có giá SMS và cách thanh toán rõ hơn; ở Việt Nam giá euro này có thể quá cao và cần khảo sát riêng.
 - Chọn mô hình đại lý nào đầu tiên.

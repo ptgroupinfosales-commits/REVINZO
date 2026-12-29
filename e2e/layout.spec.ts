@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { api, dueCustomer, newBusiness, noSidewaysScroll } from './helpers'
+import { api, dueCustomer, newBusiness, noSidewaysScroll, twoStep, unique } from './helpers'
 
 // Runs on a phone, a tablet upright and sideways, and a desktop.
 for (const language of ['en', 'vi', 'nl', 'sk']) test(`every main page fits the screen (${language})`, async ({ page }) => {
@@ -19,6 +19,34 @@ for (const language of ['en', 'vi', 'nl', 'sk']) test(`every main page fits the 
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
     await expect(page.locator('.loading')).toHaveCount(0)
     await noSidewaysScroll(page)
+  }
+  expect(problems).toEqual([])
+})
+
+test('the pages for administrators and resellers fit the screen in every language', async ({ page }) => {
+  const problems: string[] = []
+  page.on('pageerror', (e) => problems.push(String(e)))
+  page.on('console', (m) => m.type() === 'error' && problems.push(m.text()))
+  const { email } = await newBusiness(page, 'A salon with quite a long business name')
+  await twoStep(page, { email, admin: true })
+  const name = `A reseller with quite a long name ${unique()}`
+  const { id } = await api<{ id: string }>(page, 'POST', '/platform/resellers', { name, commissionPercent: 20, commissionMonths: 12 })
+  await api(page, 'POST', `/platform/resellers/${id}/users`, { email })
+  const { code } = await api<{ code: string }>(page, 'GET', `/platform/resellers/${id}`)
+  await api(page, 'POST', '/business/reseller', { code })
+  for (const language of ['en', 'vi', 'nl', 'sk']) {
+    await api(page, 'POST', '/auth/language', { language })
+    await page.goto('/')
+    await page.evaluate((l) => localStorage.setItem('revinzo.language', l), language)
+    for (const path of ['/platform', '/platform/plans', '/platform/resellers', '/reseller', '/settings/plan', '/onboarding']) {
+      await page.goto(path)
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+      await expect(page.locator('.loading')).toHaveCount(0)
+      // Everything that can be opened is opened.
+      if (path === '/platform/plans') for (let n = 4; n > 0; n--) await page.locator('button[aria-expanded="false"]').first().click()
+      if (path === '/platform/resellers') await page.getByRole('listitem').filter({ hasText: name }).locator('button[aria-expanded]').click()
+      await noSidewaysScroll(page)
+    }
   }
   expect(problems).toEqual([])
 })

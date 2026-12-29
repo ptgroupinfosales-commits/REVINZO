@@ -10,6 +10,8 @@ import {
   ROLES,
   SYNC_MODES,
 } from './constants'
+import { MODULE_KEYS } from './modules'
+import { PAID_PLANS, PERIODS, PLAN_KEYS } from './plans'
 import { isBirthday } from './domain/birthday'
 import { isValidTimezone } from './domain/schedule'
 import { segmentRulesSchema } from './domain/segments'
@@ -31,12 +33,15 @@ export const businessSchema = z.object({
   defaultLanguage: language,
 })
 
+/** The last part of the link a reseller shares. */
+export const resellerCode = z.string().trim().regex(/^[\w-]{8,40}$/)
 export const signupSchema = z.object({
   userName: name,
   email: z.string().max(254),
   password: passwordSchema,
   language,
   business: businessSchema,
+  resellerCode: resellerCode.optional(),
 })
 /** What waits until the address is confirmed. */
 export const pendingSignupSchema = signupSchema.omit({ email: true, password: true })
@@ -168,3 +173,31 @@ export const loyaltyAdjustSchema = z.object({
   requestId,
 })
 export const syncModeSchema = z.object({ mode: z.enum(SYNC_MODES) })
+
+const cents = z.number().int().min(0).max(10_000_000)
+const limit = (min: number) => z.number().int().min(min).max(10_000_000).nullable()
+export const planEntrySchema = z.object({
+  priceMonth: cents,
+  priceYear: z.number().int().min(0).max(100_000_000).nullable(),
+  customers: limit(1),
+  members: limit(1),
+  messagesPerMonth: limit(0),
+  modules: z.array(z.enum(MODULE_KEYS as [string, ...string[]])).max(40),
+  offered: z.boolean(),
+  revision: z.number().int(),
+})
+export const trialSchema = z.object({ plan: z.enum(PAID_PLANS).nullable(), days: z.number().int().min(1).max(365) })
+export const setPlanSchema = z.object({
+  plan: z.enum(PLAN_KEYS),
+  validUntil: z.iso.date().nullable(),
+  period: z.enum(PERIODS).default('month'),
+  /** Null: the price of the list. */
+  price: z.number().int().min(0).max(100_000_000).nullable().default(null),
+  trial: z.boolean().default(false),
+})
+export const resellerSchema = z.object({
+  name,
+  status: z.enum(['active', 'suspended']).default('active'),
+  commissionPercent: z.number().int().min(0).max(100),
+  commissionMonths: z.number().int().min(0).max(120),
+})

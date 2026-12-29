@@ -5,7 +5,8 @@
 - Messages are never really sent. The mock provider only records them.
 - ABOOKBEAUTY is a demo adapter with invented data. There is no real connection.
 - 8 of the 22 modules are not built; see ROADMAP. Simulations show the idea with invented people. Their suggested replies are fixed rules, not AI.
-- Plans have limits but no prices, invoices or payment. The limits are a proposal; the owner of REVINZO decides.
+- Prices are provisional and for TEST only. There is no payment, invoice, VAT or automatic renewal. Commission of resellers is an estimate.
+- Buying in bulk and white label for resellers are not built.
 - Brevo campaign email and Twilio SMS are written and tested with invented answers only. The code refuses to use them. Not written: WhatsApp,
   payment and AI, because the provider, the costs and the rules still have to be chosen. A real email campaign also needs bounce handling.
 - Account emails and confirmations are simulated. The Brevo adapter was tested with invented answers, never with Brevo itself.
@@ -46,7 +47,9 @@
 
 - An emergency stop lets at most 5 messages finish that were already on their way.
 - The overview, recommendations and reports show the time of the count. Above 5,000 customers they can be up to 5 minutes old (reports 30).
-- Customer and member limits are checked just before saving. Two people saving at the same moment can go over by one.
+- A trial for new businesses starts for every new business, also a second one of the same person.
+- A new plan limit counts at once, also for businesses that are already above it. They keep everything but cannot add more.
+- Messages have their own monthly limit per plan; the daily limits of the Cloudflare plan count as well.
 - Messages of a month are counted from the day this version was installed.
 - Several people of one business share one simulation.
 

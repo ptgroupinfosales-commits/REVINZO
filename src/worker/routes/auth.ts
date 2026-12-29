@@ -18,6 +18,7 @@ import { readBody } from '../lib/util'
 import { ACCOUNT_COLUMNS, createLink, findLink, proveIdentity, reauthenticate, sendNotice, sendVerification, spendCode, type AccountRow } from '../services/account'
 import { createBusinessStatements } from '../services/businesses'
 import { assertMemberLeft } from '../services/plans'
+import { findReseller, linkStatement } from '../services/resellers'
 import { loadFreshness } from '../services/snapshots'
 import { isSendingPaused } from '../services/delivery'
 
@@ -39,6 +40,8 @@ auth.post('/signup', async (c) => {
   const { email: rawEmail, password, ...data } = await readBody(c, signupSchema)
   const email = normalizeEmail(rawEmail)
   if (!email) throw badEmail()
+  // The same answer for every address: the code belongs to the reseller.
+  if (data.resellerCode && !(await findReseller(c.env, data.resellerCode))) throw new ApiError(422, 'validation_failed', [{ path: 'resellerCode', code: 'reseller_unknown' }])
   const passwordHash = await hashPassword(password)
   const { env } = c
   await rememberSignup(c, email)
@@ -54,6 +57,14 @@ auth.post('/signup', async (c) => {
     return sendSystemEmail(env, { kind: 'signup', to: email, language: data.language, vars: { link: `${env.PUBLIC_ORIGIN}/confirm-signup/${token}` } })
   })
   return c.json({ ok: true }, 202)
+})
+
+/** Who shared the link, shown before signing up. */
+auth.get('/reseller/:code', async (c) => {
+  await limitByIp(c, 'reseller-code', 30, 900)
+  const found = await findReseller(c.env, c.req.param('code'))
+  if (!found) throw new ApiError(404, 'not_found')
+  return c.json({ name: found.name })
 })
 
 /** Both exist only while emails are simulated, never in production. */
@@ -72,7 +83,7 @@ auth.post('/signup/confirm', async (c) => {
   await rateLimit(c, 'login-account', hash, 10, 900)
   if (!(await verifyPassword(password, pending.password_hash))) throw new ApiError(401, 'password_wrong')
 
-  const { userName, language, business: b } = pendingSignupSchema.parse(JSON.parse(pending.data))
+  const { userName, language, business: b, resellerCode } = pendingSignupSchema.parse(JSON.parse(pending.data))
   const userId = newId()
   const tenantId = newId()
   // Two confirmations at once: the unique address refuses the second one as a whole.
@@ -82,6 +93,7 @@ auth.post('/signup/confirm', async (c) => {
       .bind(userId, pending.email, userName, pending.password_hash, language, at),
     db.prepare('DELETE FROM pending_signups WHERE email = ?').bind(pending.email),
     ...createBusinessStatements(c.env, tenantId, userId, b),
+    ...(resellerCode ? [linkStatement(c.env, tenantId, resellerCode, at)] : []),
   ])
   await startSession(c, userId, tenantId)
   return c.json({ ok: true }, 201)
@@ -121,16 +133,17 @@ auth.post('/logout', requireUser, async (c) => {
 /** Everything the app shell needs. */
 auth.get('/me', requireUser, async (c) => {
   const user = c.get('user')
-  const { results: businesses } = await c.env.DB.prepare(
+  const [reseller, { results: businesses }] = await Promise.all([c.env.DB.prepare(`SELECT r.name FROM reseller_users u JOIN resellers r ON r.id = u.reseller_id WHERE u.user_id = ? AND r.status = 'active'`).bind(user.id).first<string>('name'), c.env.DB.prepare(
     `SELECT t.id, t.name, t.status, m.role, t.id = (SELECT tenant_id FROM sessions WHERE token_hash = ?) AS current
      FROM memberships m JOIN tenants t ON t.id = m.tenant_id WHERE m.user_id = ? ORDER BY t.name`,
   )
     .bind(c.get('tokenHash'), user.id)
-    .all<{ id: string; name: string; status: string; role: Role; current: number | null }>()
+    .all<{ id: string; name: string; status: string; role: Role; current: number | null }>()])
   const active = businesses.find((b) => b.current === 1)
   const tenant = active ? await loadTenant(c.env, active.id) : null
   return c.json({
     user,
+    reseller,
     csrfToken: c.get('csrfToken'),
     businesses: businesses.map((b) => ({ id: b.id, name: b.name, role: b.role, status: b.status })),
     business:

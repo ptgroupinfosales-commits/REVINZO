@@ -92,6 +92,19 @@ Done by the developer (an AI). It is not an independent review.
 
 Done by the developer (an AI). It is not an independent review.
 
+## Review of 29 December 2026: prices and resellers
+
+- Prices and limits can only be changed by a platform administrator with two-step sign-in. Every change is logged with the old and the new values,
+  and an outdated page cannot overwrite a newer change.
+- A reseller sees name, plan, price, dates and estimated commission of businesses that joined themselves. Tests compare the exact list of fields and
+  refuse any other table in that code. Suspending a reseller or removing a person works with the next request.
+- The reseller area needs two-step sign-in. Only owners can join or leave a reseller, and they are told what the reseller sees.
+- Limits of customers and members are now also enforced inside the database, tried with 12 requests at the same moment.
+- 16 kinds of strange input in every field of the new administrator routes: no server error.
+- Accepted: whoever has a reseller link can read the name of the reseller.
+
+Done by the developer (an AI). It is not an independent review.
+
 ## Before production
 
 Independent review · data processing agreement and privacy text · rate limits on the Cloudflare edge · alerts on errors ·

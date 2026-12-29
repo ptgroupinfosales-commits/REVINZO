@@ -46,10 +46,16 @@ describe('the source code', () => {
     for (const t of files) expect(t).not.toMatch(/from '\.\.\/(services|providers|email)\/|fetch\(/)
   })
 
+  it('shows a reseller no table with customers, messages or people of a business', () => {
+    const files = [readFileSync('src/worker/routes/reseller.ts', 'utf8'), readFileSync('src/worker/services/resellers.ts', 'utf8')]
+    const tables = files.flatMap((t) => [...t.matchAll(/(?:FROM|JOIN|INTO|UPDATE) ([a-z_]+)/g)].map((m) => m[1]))
+    expect([...new Set(tables)].sort()).toEqual(['memberships', 'reseller_businesses', 'reseller_users', 'resellers', 'subscriptions', 'tenants'])
+  })
+
   it('asks for a permission on every route of a business', () => {
     const open: string[] = []
     for (const { file, text } of read('src/worker/routes')) {
-      if (['auth.ts', 'public.ts'].includes(file) || /^\w+\.use\(.*(allow\(|requirePlatformAdmin)/m.test(text)) continue
+      if (['auth.ts', 'public.ts'].includes(file) || /^\w+\.use\(.*(allow\(|requirePlatformAdmin|requireReseller)/m.test(text)) continue
       for (const m of text.matchAll(/^\w+\.(get|post|put|patch|delete)\('([^']+)',(.*)$/gm)) if (!m[3]!.includes('allow(')) open.push(`${file} ${m[1]} ${m[2]}`)
     }
     // Names of services and staff: every member of the business needs them to record a visit.

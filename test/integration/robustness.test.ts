@@ -55,7 +55,7 @@ const requests = ({ ids: i, email }: Complete): [method: string, path: string, b
   ['PUT', `/business/services/${i.service}`, { name: 'Haircut', returnIntervalDays: 42, active: true }],
   ['PUT', `/business/staff/${i.staff}`, { name: 'Sam', active: true }],
   ['POST', '/business/suppressions', { channel: 'email', address: 'x@example.com' }],
-  ['POST', '/business/plan/request', { plan: 'growth' }],
+  ['POST', '/business/plan/request', { plan: 'growth', period: 'year' }],
   ['PUT', '/loyalty/program', { active: true, pointsPerVisit: 10, referralPoints: 5, expireMonths: 12 }],
   ['PUT', `/loyalty/rewards/${i.reward}`, { name: 'R', points: 10, active: true }],
   ['POST', `/loyalty/customers/${i.customer}/adjust`, { points: 50, note: 'Sorry', requestId: crypto.randomUUID() }],

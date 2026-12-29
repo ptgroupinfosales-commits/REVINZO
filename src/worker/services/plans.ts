@@ -1,6 +1,16 @@
-import { currentPlan, PLANS, type Plan, type PlanKey } from '../../shared/plans'
+import type { ModuleKey } from '../../shared/modules'
+import { CORE_MODULES, currentPlan, PILOT, type CatalogEntry, type Period, type Plan, type PlanKey } from '../../shared/plans'
 import type { Env } from '../env'
 import { ApiError } from '../lib/errors'
+
+interface CatalogRow { plan: CatalogEntry['plan']; price_month: number; price_year: number | null; customers: number | null; members: number | null; messages_per_month: number | null; modules: string; offered: number; revision: number }
+const withCore = (modules: string): ModuleKey[] => [...CORE_MODULES, ...(JSON.parse(modules) as ModuleKey[])]
+export const toEntry = (r: CatalogRow): CatalogEntry => ({
+  plan: r.plan, priceMonth: r.price_month, priceYear: r.price_year, customers: r.customers, members: r.members, messagesPerMonth: r.messages_per_month,
+  modules: withCore(r.modules), offered: r.offered === 1, revision: r.revision,
+})
+export const catalogStatement = (env: Env) => env.DB.prepare(`SELECT * FROM plan_catalog ORDER BY CASE plan WHEN 'free' THEN 0 WHEN 'starter' THEN 1 WHEN 'growth' THEN 2 ELSE 3 END`)
+export const loadCatalog = async (env: Env): Promise<CatalogEntry[]> => (await catalogStatement(env).all<CatalogRow>()).results.map(toEntry)
 
 export interface Subscription {
   key: PlanKey
@@ -9,16 +19,64 @@ export interface Subscription {
   /** The plan that was chosen when it has ended meanwhile. */
   ended: PlanKey | null
   requestedPlan: PlanKey | null
+  requestedPeriod: Period
+  /** Agreed price in cents per period. Null when nobody has agreed one. */
+  price: number | null
+  period: Period
+  trial: boolean
 }
-interface Row { plan: PlanKey | null; valid_until: string | null; requested_plan: PlanKey | null }
+interface Row {
+  plan: PlanKey | null
+  valid_until: string | null
+  requested_plan: PlanKey | null
+  requested_period: Period
+  price: number | null
+  period: Period
+  trial: number
+  now: string
+  customers: number | null
+  members: number | null
+  messages_per_month: number | null
+  /** Null for the pilot, which has no row in the catalogue. */
+  modules: string | null
+}
 
-export const subscriptionStatement = (env: Env, tenantId: string) => env.DB.prepare('SELECT plan, valid_until, requested_plan FROM subscriptions WHERE tenant_id = ?').bind(tenantId)
+/** The subscription together with the limits that count today. */
+export const subscriptionStatement = (env: Env, tenantId: string) =>
+  env.DB.prepare(
+    `SELECT s.plan, s.valid_until, s.requested_plan, s.requested_period, s.price, s.period, s.trial, ?2 AS now, p.customers, p.members, p.messages_per_month, p.modules
+     FROM subscriptions s LEFT JOIN plan_catalog p ON p.plan = CASE WHEN s.valid_until <= ?2 THEN 'free' ELSE s.plan END WHERE s.tenant_id = ?1`,
+  ).bind(tenantId, new Date().toISOString())
 
 export function toSubscription(row: Row | null | undefined): Subscription {
-  const key = currentPlan(row?.plan ?? null, row?.valid_until ?? null, new Date().toISOString())
-  return { key, plan: PLANS[key], validUntil: row?.valid_until ?? null, ended: row?.plan && row.valid_until && row.valid_until <= new Date().toISOString() ? row.plan : null, requestedPlan: row?.requested_plan ?? null }
+  if (!row) return { key: 'pilot', plan: PILOT, validUntil: null, ended: null, requestedPlan: null, requestedPeriod: 'month', price: null, period: 'month', trial: false }
+  const key = currentPlan(row.plan, row.valid_until, row.now)
+  return {
+    key,
+    plan: row.modules === null ? PILOT : { customers: row.customers, members: row.members, messagesPerMonth: row.messages_per_month, modules: withCore(row.modules) },
+    validUntil: row.valid_until,
+    ended: row.plan && row.valid_until && row.valid_until <= row.now ? row.plan : null,
+    requestedPlan: row.requested_plan,
+    requestedPeriod: row.requested_period,
+    price: row.price,
+    period: row.period,
+    trial: row.trial === 1,
+  }
 }
 export const loadSubscription = async (env: Env, tenantId: string): Promise<Subscription> => toSubscription(await subscriptionStatement(env, tenantId).first<Row>())
+
+/** What a new business starts with, when an administrator chose a trial. Runs in the same batch as the business. */
+export const trialStatement = (env: Env, tenantId: string, at: string) =>
+  env.DB.prepare(
+    `INSERT INTO subscriptions (tenant_id, plan, valid_until, price, trial, updated_at)
+     SELECT ?1, trial_plan, strftime('%Y-%m-%dT00:00:00.000Z', ?2, '+' || (trial_days + 1) || ' days'), 0, 1, ?2 FROM platform_state WHERE id = 1 AND trial_plan IS NOT NULL`,
+  ).bind(tenantId, at)
+
+/** A trigger refuses what is over the limit even when two people save at the same moment (migration 0014). */
+export const limitError = (error: unknown): ApiError | null => {
+  const code = /plan_(customers|members)_full/.exec(String(error))?.[0]
+  return code ? new ApiError(409, code) : null
+}
 
 /** How many more customers fit. Triggers keep the number. */
 export async function customersLeft(env: Env, tenantId: string): Promise<number> {
@@ -27,7 +85,6 @@ export async function customersLeft(env: Env, tenantId: string): Promise<number>
   const n = await env.DB.prepare('SELECT customers AS n FROM data_versions WHERE tenant_id = ?').bind(tenantId).first<number>('n')
   return Math.max(0, max - (n ?? 0))
 }
-/** Two requests at the same moment can go one over the limit. That is a matter of price, not of safety. */
 export async function assertCustomersLeft(env: Env, tenantId: string, wanted = 1): Promise<void> {
   if (wanted > 0 && (await customersLeft(env, tenantId)) < wanted) throw new ApiError(409, 'plan_customers_full')
 }
@@ -55,16 +112,26 @@ export async function messagesLeftThisMonth(env: Env, tenantId: string, now: Dat
 export const countMonthStatement = (env: Env, tenantId: string, now: Date, sent: number) =>
   env.DB.prepare('INSERT INTO usage_months (tenant_id, month, messages) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET messages = messages + excluded.messages').bind(tenantId, monthOf(now), sent)
 
-/** What the plan allows and how much of it is used. Totals only. */
+/** What the plan allows, how much of it is used, and what else there is. Totals only. */
 export async function planView(env: Env, tenantId: string) {
   const now = new Date()
-  const [row, used] = (await env.DB.batch([
+  const [row, used, catalog, reseller] = (await env.DB.batch([
     subscriptionStatement(env, tenantId),
     env.DB.prepare(
       `SELECT COALESCE((SELECT customers FROM data_versions WHERE tenant_id = ?1), 0) AS customers, (SELECT COUNT(*) FROM memberships WHERE tenant_id = ?1) AS members,
          COALESCE((SELECT messages FROM usage_months WHERE tenant_id = ?1 AND month = ?2), 0) AS messagesPerMonth`,
     ).bind(tenantId, monthOf(now)),
-  ])) as [D1Result<Row>, D1Result<{ customers: number; members: number; messagesPerMonth: number }>]
-  const { key, validUntil, ended, requestedPlan } = toSubscription(row.results[0])
-  return { plan: key, validUntil, ended, requestedPlan, used: used.results[0]! }
+    catalogStatement(env),
+    env.DB.prepare('SELECT r.name FROM reseller_businesses b JOIN resellers r ON r.id = b.reseller_id WHERE b.tenant_id = ? AND b.left_at IS NULL').bind(tenantId),
+  ])) as [D1Result<Row>, D1Result<{ customers: number; members: number; messagesPerMonth: number }>, D1Result<CatalogRow>, D1Result<{ name: string }>]
+  const { key, plan, ...rest } = toSubscription(row.results[0])
+  return {
+    plan: key,
+    limits: { customers: plan.customers, members: plan.members, messagesPerMonth: plan.messagesPerMonth },
+    ...rest,
+    used: used.results[0]!,
+    // The present plan stays visible when it is no longer offered.
+    plans: catalog.results.map(toEntry).filter((p) => p.offered || p.plan === key),
+    reseller: reseller.results[0]?.name ?? null,
+  }
 }

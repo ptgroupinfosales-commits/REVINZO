@@ -17,7 +17,7 @@ const month = new Date().toISOString().slice(0, 7)
 describe('plans', () => {
   it('leave a business without a plan everything it had', async () => {
     const b = await createBusiness()
-    expect(await b.owner.ok('GET', '/business/plan')).toEqual({ plan: 'pilot', validUntil: null, ended: null, requestedPlan: null, used: { customers: 0, members: 1, messagesPerMonth: 0 } })
+    expect(await b.owner.ok('GET', '/business/plan')).toMatchObject({ plan: 'pilot', limits: { customers: null, members: null, messagesPerMonth: null }, validUntil: null, ended: null, requestedPlan: null, used: { customers: 0, members: 1, messagesPerMonth: 0 } })
     expect((await loadModules(env, b.id)).loyalty).toBe(true)
   })
 

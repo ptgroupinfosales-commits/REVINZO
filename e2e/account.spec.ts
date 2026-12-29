@@ -67,6 +67,8 @@ test('losing the second step takes three days and can be cancelled', async ({ pa
   await other.getByLabel('Password').fill(PASSWORD)
   await other.getByRole('button', { name: 'Sign in' }).click()
   await other.getByRole('link', { name: 'No phone and no recovery codes?' }).click()
+  // Both pages have the same fields: wait for the new one.
+  await expect(other.getByRole('heading', { name: 'Sign in without a code' })).toBeVisible()
   await other.getByLabel('Email').fill(email)
   await other.getByLabel('Password').fill(PASSWORD)
   await other.getByRole('button', { name: 'Send link' }).click()

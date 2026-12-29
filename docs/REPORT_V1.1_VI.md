@@ -20,7 +20,8 @@ chỉ chứa dữ liệu giả. Chưa có production, chưa gửi email thật, 
 | Nhiều doanh nghiệp | Xem chung một trang, tự thêm doanh nghiệp, dữ liệu tách riêng |
 | Bảo mật của nhóm | Chủ có thể bắt buộc cả nhóm đăng nhập hai bước, xem lần đăng nhập sai và sự kiện bảo mật |
 | Góp ý và đánh giá | Giao người phụ trách, ghi chú, trả lời khách (mô phỏng); mọi khách đều thấy liên kết đánh giá như nhau |
-| Gói dịch vụ | 4 gói đề xuất với giới hạn khách, thành viên, tin nhắn và tính năng. Chủ gửi yêu cầu, quản trị viên duyệt. Chưa có giá và thanh toán |
+| Gói dịch vụ | 4 gói với giá tạm thời 0, 19, 39 và 79 €. Quản trị viên đổi được giá, giới hạn và tính năng. Có dùng thử, lịch sử gói và nhắc trước khi hết hạn. Chưa thu tiền |
+| Đại lý | Liên kết và mã giới thiệu, khu vực riêng chỉ thấy gói và giá, hoa hồng ước tính. Chưa chi trả |
 | Quản trị nền tảng | Tìm doanh nghiệp, lọc yêu cầu, đặt gói và ngày hết hạn, nhật ký thao tác |
 | Mô phỏng | Thử 8 mô-đun chưa xây dựng với người không có thật, tách hẳn khỏi dữ liệu của bạn |
 | Đọc dữ liệu | Tổng quan và báo cáo ghi nhớ kết quả đến khi dữ liệu thay đổi: từ 14.006 còn 18 dòng, từ 80.016 còn 7 dòng (1.000 khách) |
@@ -34,8 +35,8 @@ chỉ chứa dữ liệu giả. Chưa có production, chưa gửi email thật, 
 | Kiểm tra | Kết quả |
 | --- | --- |
 | Typecheck, lint | Không lỗi |
-| Unit và integration | 311/311 đạt |
-| Trình duyệt (máy tính, máy tính bảng, điện thoại, bốn ngôn ngữ) | 67/67 đạt |
+| Unit và integration | 327/327 đạt |
+| Trình duyệt (máy tính, máy tính bảng, điện thoại, bốn ngôn ngữ) | 73/73 đạt |
 | Build, dry-run cho TEST | Đạt |
 | `npm audit` | 0 lỗ hổng đã biết |
 | Phục hồi | Làm hỏng cơ sở dữ liệu ở từng bước gửi: không gửi trùng. Khôi phục bản sao lưu cục bộ: 50 bảng giống hệt |
@@ -67,7 +68,7 @@ Việc rà soát do chính bên phát triển (một AI) thực hiện. **Đây 
 - Nhiều yêu cầu giả từ nhiều mạng có thể dùng hết hạn mức email trong ngày. Cần chặn thêm ở Cloudflare trước khi mở đăng ký công khai.
 - Doanh nghiệp khoảng 50.000 khách có dữ liệu thay đổi liên tục vẫn cần Workers Paid (ước tính).
 - Bản dịch tiếng Việt, Hà Lan và Slovakia chưa được người bản ngữ kiểm tra.
-- 8 trong 22 mô-đun mới chỉ có mô phỏng. Chưa có giá và thanh toán.
+- 8 trong 22 mô-đun mới chỉ có mô phỏng. Giá là tạm thời, chưa có thanh toán và hóa đơn.
 
 ## Cần bạn thực hiện
 

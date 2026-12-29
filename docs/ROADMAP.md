@@ -26,8 +26,8 @@ under Settings → Upcoming features, except in production.
 | 18 | Analytics | Available | Overview, monthly report, return by service and team member, comparison group per campaign | – | 1 |
 | 19 | Smart Sync | Partial | CSV, demo adapter; adapter for a proposed HTTP format, unused | Real booking system API | 1 |
 | 20 | Security Control | Available | Audit log, security events, two-step sign-in (mandatory for platform administrators, by choice for a business), account recovery, device list, emergency stop, business deletion | – | – |
-| 21 | SaaS Management | Partial | Several businesses per person, plans with limits, requests for a plan, modules, suspension, search, activity log | Prices and payment | – |
-| 22 | White Label | Simulation | – | Own brand and domain, resellers | 21 |
+| 21 | SaaS Management | Partial | Several businesses per person, provisional prices and limits set by an administrator, trials, requests, history, resellers with an estimated commission, modules, suspension, search, activity log | Payment, invoices, VAT, renewal, payout | – |
+| 22 | White Label | Simulation | – | Own brand and domain, bulk prices for resellers | 21 |
 
 Proposed prices and reseller options: [COMMERCIAL_PLAN_VI.md](COMMERCIAL_PLAN_VI.md). Nothing of it is switched on.
 

@@ -2,15 +2,19 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import { DAY_MS } from '../../shared/constants'
 import { isBuilt, MODULES, moduleDef, moduleInfo, type ModuleKey } from '../../shared/modules'
-import { currentPlan, PLAN_KEYS } from '../../shared/plans'
+import { currentPlan, ENDING_DAYS, missingModules, PLAN_MODULES, CATALOG_PLANS } from '../../shared/plans'
+import { planEntrySchema, resellerSchema, setPlanSchema, trialSchema } from '../../shared/schemas'
+import { normalizeEmail } from '../../shared/domain/phone'
 import { readMailbox } from '../email/mock-transport'
 import { emailTransport } from '../email/system-email'
 import type { AppContext } from '../env'
 import { auditStatement } from '../lib/audit'
 import { loadModules, loadTenant, requirePlatformAdmin } from '../lib/auth'
+import { newId, randomToken } from '../lib/crypto'
 import { ApiError, notFound } from '../lib/errors'
 import { readBody } from '../lib/util'
-import { loadSubscription } from '../services/plans'
+import { loadCatalog, loadSubscription } from '../services/plans'
+import { resellerBusinesses } from '../services/resellers'
 
 /** Operates the platform. Deliberately has no route to customer records or message content. */
 export const platform = new Hono<AppContext>()
@@ -21,33 +25,45 @@ const PAGE = 25
 platform.get('/', async (c) => {
   const q = (c.req.query('q') ?? '').trim().slice(0, 100).toLowerCase()
   const requests = c.req.query('requests') === '1' ? 1 : 0
+  const ending = c.req.query('ending') === '1' ? 1 : 0
   const page = Math.min(10_000, Math.max(1, Math.trunc(Number(c.req.query('page'))) || 1))
   const now = new Date().toISOString()
   // Upper and lower case count as equal for a to z only; SQLite knows no others.
-  const where = `(?1 = '' OR instr(lower(t.name), ?1) > 0) AND (?2 = 0 OR s.requested_plan IS NOT NULL)`
-  const [state, totals, tenants] = await c.env.DB.batch([
+  const where = `(?1 = '' OR instr(lower(t.name), ?1) > 0) AND (?2 = 0 OR s.requested_plan IS NOT NULL) AND (?5 = 0 OR (s.valid_until > ?3 AND s.valid_until <= ?6))`
+  const soon = new Date(Date.now() + ENDING_DAYS * DAY_MS).toISOString()
+  const [state, totals, tenants, money, catalog] = await c.env.DB.batch([
     c.env.DB.prepare('SELECT sending_paused FROM platform_state WHERE id = 1'),
     c.env.DB.prepare(
-      `SELECT COUNT(*) AS found, COALESCE(SUM(s.requested_plan IS NOT NULL), 0) AS requests FROM tenants t LEFT JOIN subscriptions s ON s.tenant_id = t.id WHERE ${where}`,
-    ).bind(q, requests),
+      `SELECT COUNT(*) AS found, COALESCE(SUM(s.requested_plan IS NOT NULL), 0) AS requests, COALESCE(SUM(s.valid_until > ?3 AND s.valid_until <= ?6), 0) AS ending FROM tenants t LEFT JOIN subscriptions s ON s.tenant_id = t.id WHERE ${where}`,
+    ).bind(q, requests, now, null, ending, soon),
     c.env.DB.prepare(
-      `SELECT t.id, t.name, t.business_type AS businessType, t.status, t.sending_paused AS sendingPaused, t.created_at AS createdAt, s.plan, s.valid_until AS validUntil, s.requested_plan AS requestedPlan,
+      `SELECT t.id, t.name, t.business_type AS businessType, t.status, t.sending_paused AS sendingPaused, t.created_at AS createdAt, s.plan, s.valid_until AS validUntil, s.requested_plan AS requestedPlan, s.requested_period AS requestedPeriod, s.price, s.period, s.trial,
+         (SELECT r.name FROM reseller_businesses b JOIN resellers r ON r.id = b.reseller_id WHERE b.tenant_id = t.id AND b.left_at IS NULL) AS reseller,
          (SELECT v.customers FROM data_versions v WHERE v.tenant_id = t.id) AS customers, (SELECT COUNT(*) FROM memberships m WHERE m.tenant_id = t.id) AS members,
-         COALESCE((SELECT messages FROM usage_months u WHERE u.tenant_id = t.id AND u.month = ?3), 0) AS messages
+         COALESCE((SELECT messages FROM usage_months u WHERE u.tenant_id = t.id AND u.month = substr(?3, 1, 7)), 0) AS messages
        FROM tenants t LEFT JOIN subscriptions s ON s.tenant_id = t.id WHERE ${where} ORDER BY s.requested_at IS NULL, s.requested_at, t.created_at DESC, t.id LIMIT ${PAGE} OFFSET ?4`,
-    ).bind(q, requests, now.slice(0, 7), (page - 1) * PAGE),
+    ).bind(q, requests, now, (page - 1) * PAGE, ending, soon),
+    c.env.DB.prepare(
+      `SELECT COUNT(*) AS paying, COALESCE(SUM(CASE s.period WHEN 'year' THEN s.price / 12.0 ELSE s.price END), 0) AS perMonth FROM subscriptions s JOIN tenants t ON t.id = s.tenant_id
+       WHERE t.status = 'active' AND s.price > 0 AND s.trial = 0 AND (s.valid_until IS NULL OR s.valid_until > ?)`,
+    ).bind(now),
+    c.env.DB.prepare('SELECT plan, customers, members, messages_per_month AS messagesPerMonth FROM plan_catalog'),
   ])
-  const { found, requests: open } = totals!.results[0] as { found: number; requests: number }
-  type Row = { plan: string | null; validUntil: string | null; sendingPaused: number }
+  const { found, requests: open, ending: ends } = totals!.results[0] as { found: number; requests: number; ending: number }
+  type Row = { plan: string | null; validUntil: string | null; sendingPaused: number; trial: number | null }
   return c.json({
     email: emailTransport(c.env)?.mode ?? 'off',
     sendingPaused: (state!.results[0] as { sending_paused: number }).sending_paused === 1,
     total: found,
     requests: open,
+    ending: ends,
+    /** Agreed prices added up. Nothing is charged. */
+    money: money!.results[0],
+    limits: catalog!.results,
     page,
     pages: Math.max(1, Math.ceil(found / PAGE)),
     // `plan` is what counts today; `chosenPlan` differs when that one has ended.
-    tenants: (tenants!.results as Row[]).map((t) => ({ ...t, sendingPaused: t.sendingPaused === 1, plan: currentPlan(t.plan, t.validUntil, now), chosenPlan: t.plan })),
+    tenants: (tenants!.results as Row[]).map((t) => ({ ...t, sendingPaused: t.sendingPaused === 1, trial: t.trial === 1, plan: currentPlan(t.plan, t.validUntil, now), chosenPlan: t.plan })),
   })
 })
 
@@ -65,19 +81,25 @@ platform.get('/audit', async (c) => {
 
 /** Answers an open request as well. A smaller plan deletes nothing: what is too much stays, only more is refused. */
 platform.post('/tenants/:id/plan', async (c) => {
-  const b = await readBody(c, z.object({ plan: z.enum(PLAN_KEYS), validUntil: z.iso.date().nullable() }))
+  const b = await readBody(c, setPlanSchema)
   const id = c.req.param('id')
   if (!(await loadTenant(c.env, id))) throw notFound()
   const at = new Date().toISOString()
   // The chosen day still counts.
   const until = b.validUntil && new Date(Date.parse(`${b.validUntil}T00:00:00Z`) + DAY_MS).toISOString()
   if (until && until <= at) throw new ApiError(422, 'validation_failed', [{ path: 'validUntil', code: 'in_past' }])
+  const entry = (await loadCatalog(c.env)).find((p) => p.plan === b.plan)
+  // A trial, the pilot and the free plan cost nothing. Otherwise the price is written down, so a later price list changes nothing here.
+  const listed = entry && (b.period === 'year' ? entry.priceYear : entry.priceMonth)
+  if (b.trial && (!until || !entry || b.plan === 'free')) throw new ApiError(422, 'validation_failed', [{ path: 'validUntil', code: 'trial_needs_end' }])
+  if (listed === null && b.price === null) throw new ApiError(422, 'validation_failed', [{ path: 'price', code: 'no_list_price' }])
+  const price = b.trial || !entry || b.plan === 'free' ? 0 : (b.price ?? listed!)
   await c.env.DB.batch([
     c.env.DB.prepare(
-      `INSERT INTO subscriptions (tenant_id, plan, valid_until, updated_at) VALUES (?1, ?2, ?3, ?4)
-       ON CONFLICT (tenant_id) DO UPDATE SET plan = ?2, valid_until = ?3, requested_plan = NULL, requested_at = NULL, updated_at = ?4`,
-    ).bind(id, b.plan, until, at),
-    auditStatement(c.env.DB, { tenantId: id, actorId: c.get('user').id, actorType: 'platform_admin', action: 'plan.changed', metadata: { plan: b.plan, validUntil: b.validUntil } }),
+      `INSERT INTO subscriptions (tenant_id, plan, valid_until, updated_at, price, period, trial) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+       ON CONFLICT (tenant_id) DO UPDATE SET plan = ?2, valid_until = ?3, requested_plan = NULL, requested_at = NULL, updated_at = ?4, price = ?5, period = ?6, trial = ?7`,
+    ).bind(id, b.plan, until, at, price, b.period, b.trial ? 1 : 0),
+    auditStatement(c.env.DB, { tenantId: id, actorId: c.get('user').id, actorType: 'platform_admin', action: 'plan.changed', metadata: { plan: b.plan, validUntil: b.validUntil, price, period: b.period, trial: b.trial } }),
   ])
   return c.json({ ok: true })
 })
@@ -87,6 +109,134 @@ platform.post('/tenants/:id/plan/decline', async (c) => {
   const r = await c.env.DB.prepare('UPDATE subscriptions SET requested_plan = NULL, requested_at = NULL WHERE tenant_id = ? AND requested_plan IS NOT NULL').bind(id).run()
   if (r.meta.changes === 0) throw notFound()
   await auditStatement(c.env.DB, { tenantId: id, actorId: c.get('user').id, actorType: 'platform_admin', action: 'plan.declined' }).run()
+  return c.json({ ok: true })
+})
+
+/** What happened to the plan of one business. */
+platform.get('/tenants/:id/plan/history', async (c) => {
+  const id = c.req.param('id')
+  if (!(await loadTenant(c.env, id))) throw notFound()
+  const { results } = await c.env.DB.prepare(
+    `SELECT a.id, a.action, a.metadata, a.created_at AS createdAt FROM audit_logs a WHERE a.tenant_id = ? AND a.action IN ('plan.changed', 'plan.declined', 'plan.requested', 'plan.request_cancelled', 'reseller.linked', 'reseller.unlinked') ORDER BY a.created_at DESC LIMIT 20`,
+  ).bind(id).all<{ metadata: string }>()
+  return c.json({ entries: results.map((r) => ({ ...r, metadata: JSON.parse(r.metadata) as unknown })) })
+})
+
+// --- Prices, limits and the start of new businesses ---
+
+platform.get('/plans', async (c) => {
+  const now = new Date().toISOString()
+  const [plans, trial, { results }] = await Promise.all([
+    loadCatalog(c.env),
+    c.env.DB.prepare('SELECT trial_plan AS plan, trial_days AS days FROM platform_state WHERE id = 1').first(),
+    c.env.DB.prepare(`SELECT CASE WHEN valid_until <= ?1 THEN 'free' ELSE plan END AS plan, COUNT(tenant_id) AS n FROM subscriptions WHERE plan IS NOT NULL GROUP BY 1`).bind(now).all<{ plan: string; n: number }>(),
+  ])
+  return c.json({ plans: plans.map((p) => ({ ...p, businesses: results.find((r) => r.plan === p.plan)?.n ?? 0 })), trial })
+})
+
+/** Limits count at once for every business on the plan; agreed prices stay. */
+platform.put('/plans/:plan', async (c) => {
+  const plan = z.enum(CATALOG_PLANS).safeParse(c.req.param('plan')).data
+  if (!plan) throw notFound()
+  const b = await readBody(c, planEntrySchema)
+  const wrong = (path: string, code: string) => new ApiError(422, 'validation_failed', [{ path, code }])
+  // An ended plan becomes the free one, so that must never cost anything.
+  if (plan === 'free' && (b.priceMonth !== 0 || b.priceYear !== null)) throw wrong('priceMonth', 'free_has_no_price')
+  const modules = PLAN_MODULES.filter((m) => b.modules.includes(m))
+  if (missingModules(modules).length) throw wrong('modules', 'module_needs_other')
+  const old = (await loadCatalog(c.env)).find((p) => p.plan === plan)!
+  const [changed] = await c.env.DB.batch([
+    c.env.DB.prepare(
+      `UPDATE plan_catalog SET price_month = ?, price_year = ?, customers = ?, members = ?, messages_per_month = ?, modules = ?, offered = ?, revision = revision + 1, updated_at = ? WHERE plan = ? AND revision = ?`,
+    ).bind(b.priceMonth, b.priceYear, b.customers, b.members, b.messagesPerMonth, JSON.stringify(modules), b.offered ? 1 : 0, new Date().toISOString(), plan, b.revision),
+    // Written only when the line above changed something.
+    c.env.DB.prepare(
+      `INSERT INTO audit_logs (id, tenant_id, actor_user_id, actor_type, action, metadata, created_at) SELECT ?, NULL, ?, 'platform_admin', 'catalog.changed', ?, ? WHERE changes() = 1`,
+    ).bind(newId(), c.get('user').id, JSON.stringify({ plan, before: summary(old), after: summary({ ...b, modules }) }), new Date().toISOString()),
+  ])
+  if (changed!.meta.changes === 0) throw new ApiError(409, 'changed_meanwhile')
+  return c.json({ ok: true })
+})
+const summary = (p: { priceMonth: number; priceYear: number | null; customers: number | null; members: number | null; messagesPerMonth: number | null; modules: readonly string[]; offered: boolean }) => ({
+  priceMonth: p.priceMonth, priceYear: p.priceYear, customers: p.customers, members: p.members, messagesPerMonth: p.messagesPerMonth, modules: PLAN_MODULES.filter((m) => p.modules.includes(m)).length, offered: p.offered,
+})
+
+platform.put('/trial', async (c) => {
+  const b = await readBody(c, trialSchema)
+  await c.env.DB.batch([
+    c.env.DB.prepare('UPDATE platform_state SET trial_plan = ?, trial_days = ? WHERE id = 1').bind(b.plan, b.days),
+    auditStatement(c.env.DB, { tenantId: null, actorId: c.get('user').id, actorType: 'platform_admin', action: 'catalog.trial_changed', metadata: { plan: b.plan, days: b.days } }),
+  ])
+  return c.json({ ok: true })
+})
+
+// --- Resellers ---
+
+const RESELLER = `SELECT r.id, r.name, r.code, r.status, r.commission_percent AS commissionPercent, r.commission_months AS commissionMonths, r.created_at AS createdAt FROM resellers r`
+interface ResellerRow { id: string; name: string; code: string; status: string; commissionPercent: number; commissionMonths: number }
+const oneReseller = async (c: { env: AppContext['Bindings'] }, id: string) => {
+  const row = await c.env.DB.prepare(`${RESELLER} WHERE r.id = ?`).bind(id).first<ResellerRow>()
+  if (!row) throw notFound()
+  return row
+}
+const resellerAudit = (c: { env: AppContext['Bindings']; get: (k: 'user') => { id: string } }, action: string, id: string, metadata: Record<string, string | number | null> = {}) =>
+  auditStatement(c.env.DB, { tenantId: null, actorId: c.get('user').id, actorType: 'platform_admin', action, targetType: 'reseller', targetId: id, metadata })
+
+platform.get('/resellers', async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT x.*, (SELECT COUNT(*) FROM reseller_businesses b WHERE b.reseller_id = x.id AND b.left_at IS NULL AND b.tenant_id IS NOT NULL) AS businesses FROM (${RESELLER}) x ORDER BY x.name COLLATE NOCASE LIMIT 200`,
+  ).all()
+  return c.json({ resellers: results })
+})
+platform.post('/resellers', async (c) => {
+  const b = await readBody(c, resellerSchema)
+  const id = newId()
+  const at = new Date().toISOString()
+  await c.env.DB.batch([
+    c.env.DB.prepare('INSERT INTO resellers (id, name, code, status, commission_percent, commission_months, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)').bind(id, b.name, randomToken(9), b.status, b.commissionPercent, b.commissionMonths, at),
+    resellerAudit(c, 'reseller.created', id, { percent: b.commissionPercent, months: b.commissionMonths }),
+  ])
+  return c.json({ id }, 201)
+})
+platform.get('/resellers/:id', async (c) => {
+  const r = await oneReseller(c, c.req.param('id'))
+  const [businesses, { results: users }] = await Promise.all([
+    resellerBusinesses(c.env, { id: r.id, percent: r.commissionPercent, months: r.commissionMonths }),
+    c.env.DB.prepare('SELECT u.id, u.name, u.email, u.totp_enabled_at IS NOT NULL AS twoStep FROM reseller_users x JOIN users u ON u.id = x.user_id WHERE x.reseller_id = ? ORDER BY u.name').bind(r.id).all<{ twoStep: number }>(),
+  ])
+  return c.json({ ...r, businesses, total: businesses.reduce((n, b) => n + b.commission, 0), users: users.map((u) => ({ ...u, twoStep: u.twoStep === 1 })) })
+})
+platform.put('/resellers/:id', async (c) => {
+  const b = await readBody(c, resellerSchema)
+  const { id } = await oneReseller(c, c.req.param('id'))
+  await c.env.DB.batch([
+    c.env.DB.prepare('UPDATE resellers SET name = ?, status = ?, commission_percent = ?, commission_months = ?, updated_at = ? WHERE id = ?').bind(b.name, b.status, b.commissionPercent, b.commissionMonths, new Date().toISOString(), id),
+    resellerAudit(c, 'reseller.changed', id, { status: b.status, percent: b.commissionPercent, months: b.commissionMonths }),
+  ])
+  return c.json({ ok: true })
+})
+/** For a link that ended up in the wrong hands. Businesses that already joined stay. */
+platform.post('/resellers/:id/code', async (c) => {
+  const { id } = await oneReseller(c, c.req.param('id'))
+  await c.env.DB.batch([c.env.DB.prepare('UPDATE resellers SET code = ?, updated_at = ? WHERE id = ?').bind(randomToken(9), new Date().toISOString(), id), resellerAudit(c, 'reseller.code_replaced', id)])
+  return c.json({ ok: true })
+})
+/** Only an account that exists and has a confirmed address. */
+platform.post('/resellers/:id/users', async (c) => {
+  const email = normalizeEmail((await readBody(c, z.object({ email: z.string().max(254) }))).email)
+  const { id } = await oneReseller(c, c.req.param('id'))
+  const user = email && (await c.env.DB.prepare('SELECT id FROM users WHERE email = ? AND email_verified_at IS NOT NULL').bind(email).first<{ id: string }>())
+  if (!user) throw new ApiError(422, 'validation_failed', [{ path: 'email', code: 'no_account' }])
+  const added = await c.env.DB.prepare('INSERT INTO reseller_users (user_id, reseller_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING').bind(user.id, id, new Date().toISOString()).run()
+  if (added.meta.changes === 0) throw new ApiError(409, 'reseller_user_taken')
+  await resellerAudit(c, 'reseller.user_added', id).run()
+  return c.json({ ok: true }, 201)
+})
+platform.delete('/resellers/:id/users/:userId', async (c) => {
+  const id = c.req.param('id')
+  const r = await c.env.DB.prepare('DELETE FROM reseller_users WHERE reseller_id = ? AND user_id = ?').bind(id, c.req.param('userId')).run()
+  if (r.meta.changes === 0) throw notFound()
+  await resellerAudit(c, 'reseller.user_removed', id).run()
   return c.json({ ok: true })
 })
 

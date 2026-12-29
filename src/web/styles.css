@@ -291,3 +291,7 @@ th.num, td.num { text-align: right; }
 .plans .hint { margin: 0; }
 .settings-groups { display: grid; gap: 24px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; }
 .next-step { margin: 14px 0 6px; }
+.price { font-size: 1.25rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.checks { display: grid; gap: 4px 16px; margin-top: 6px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); }
+.notice + .filters { margin-top: 16px; }
+.actions + .hint, .card .stack + .hint { margin-top: 12px; }

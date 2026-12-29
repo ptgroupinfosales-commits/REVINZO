@@ -16,6 +16,7 @@
 | 2026-12-29 | Stored return status: faster with 1,000 to 50,000 customers; test emails visible to the person who signs up | Done, live on TEST |
 | 2026-12-29 | Plans with limits, platform administration, simulations of 8 modules, locked Brevo and Twilio adapters, guided first steps | Done, live on TEST |
 | 2026-12-29 | Remembered answers, faster sending, recovery and robustness tests, tablets, proposal for prices | Done, live on TEST |
+| 2026-12-29 | Provisional prices and limits set by administrators, trials, plan history, reseller area, guided links at the start, limits enforced in the database | Done, live on TEST |
 | – | Review of the pull request by the owner | Waiting |
 
 **V1.1: built and tested, running as TEST with invented data.** Test results are in TEST_PLAN, open points in KNOWN_ISSUES. To continue, start with

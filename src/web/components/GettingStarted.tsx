@@ -19,6 +19,7 @@ export function GettingStarted({ o }: { o: Overview }) {
     { text: 'start.consent', why: 'start.why.consent', to: '/qr', done: o.setup.consent, show: has('qr') },
     { text: 'start.care', why: 'start.why.care', to: '/growth/care', done: o.setup.care, show: has('care') },
     { text: 'start.loyalty', why: 'start.why.loyalty', to: '/growth/loyalty', done: o.setup.loyalty, show: has('loyalty') },
+    { text: 'start.security', why: 'start.why.security', to: '/settings/account', done: o.setup.security },
     { text: 'start.campaign', why: 'start.why.campaign', to: '/campaigns/new', done: o.setup.campaign },
   ]
   const shown = steps.filter((s) => s.show !== false)

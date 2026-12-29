@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { LANGUAGES, LOCALES, type Language } from '../../shared/constants'
 import type { Dictionary, MessageKey } from '../../shared/i18n'
+import { CURRENCY } from '../../shared/plans'
 import { loadDictionary } from '../../shared/i18n/load'
 
 type Params = Record<string, string | number>
@@ -12,6 +13,8 @@ interface I18n {
   /** For codes sent by the server: falls back instead of showing a raw key. */
   tx: (key: string, fallback?: string) => string
   number: (n: number, maximumFractionDigits?: number) => string
+  /** Euro from cents; whole amounts without decimals. */
+  money: (cents: number) => string
   date: (iso: string, timezone?: string) => string
   dateTime: (iso: string, timezone?: string) => string
 }
@@ -69,6 +72,10 @@ export function I18nProvider({ initial, children }: { initial: { language: Langu
       },
       tx: (key, fallback) => lookup[key] ?? fallback ?? dict['error.generic'],
       number: (n, maximumFractionDigits = 0) => new Intl.NumberFormat(LOCALES[language], { maximumFractionDigits }).format(n),
+      money: (cents) => {
+        const digits = Number.isInteger(cents / 100) ? 0 : 2
+        return new Intl.NumberFormat(LOCALES[language], { style: 'currency', currency: CURRENCY, minimumFractionDigits: digits, maximumFractionDigits: digits }).format(cents / 100)
+      },
       date: (iso, timeZone) => new Intl.DateTimeFormat(LOCALES[language], { dateStyle: 'medium', timeZone }).format(new Date(iso)),
       dateTime: (iso, timeZone) => new Intl.DateTimeFormat(LOCALES[language], { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(new Date(iso)),
     }

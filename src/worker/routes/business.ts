@@ -3,8 +3,8 @@ import { z } from 'zod'
 import { CHANNELS, ROLES } from '../../shared/constants'
 import { normalizeEmail, normalizePhone } from '../../shared/domain/phone'
 import { MODULE_KEYS, moduleInfo } from '../../shared/modules'
-import { OFFERED_PLANS } from '../../shared/plans'
-import { businessSchema, inviteSchema, reauthSchema, serviceSchema, staffSchema } from '../../shared/schemas'
+import { CATALOG_PLANS, PERIODS } from '../../shared/plans'
+import { businessSchema, inviteSchema, reauthSchema, resellerCode, serviceSchema, staffSchema } from '../../shared/schemas'
 import { settingsSchema } from '../../shared/settings'
 import type { AppContext } from '../env'
 import { auditStatement } from '../lib/audit'
@@ -17,7 +17,8 @@ import { readBody } from '../lib/util'
 import { reauthenticate } from '../services/account'
 import { addressHash, suppressStatement } from '../services/consent'
 import { expiredCustomerSql, retentionCutoff } from '../services/customers'
-import { assertMemberLeft, loadSubscription, planView } from '../services/plans'
+import { assertMemberLeft, loadCatalog, loadSubscription, planView } from '../services/plans'
+import { findReseller, linkStatement, unlinkStatement } from '../services/resellers'
 
 export const business = new Hono<AppContext>()
 
@@ -271,7 +272,8 @@ business.post('/delete', allow('business.delete'), async (c) => {
   await c.env.DB.batch([
     c.env.DB.prepare(
       `DELETE FROM users WHERE is_platform_admin = 0 AND id IN (SELECT user_id FROM memberships WHERE tenant_id = ?1)
-         AND NOT EXISTS (SELECT 1 FROM memberships o WHERE o.user_id = users.id AND o.tenant_id <> ?1)`,
+         AND NOT EXISTS (SELECT 1 FROM memberships o WHERE o.user_id = users.id AND o.tenant_id <> ?1)
+         AND NOT EXISTS (SELECT 1 FROM reseller_users r WHERE r.user_id = users.id)`,
     ).bind(t.id),
     c.env.DB.prepare('DELETE FROM tenants WHERE id = ?').bind(t.id),
     // Kept without a tenant: only that it happened.
@@ -307,16 +309,39 @@ business.get('/plan', allow('settings.read'), async (c) => c.json(await planView
 
 /** Only a request: a platform administrator decides, and nothing is paid here. Null takes it back. */
 business.post('/plan/request', allow('settings.write'), async (c) => {
-  const { plan } = await readBody(c, z.object({ plan: z.enum(OFFERED_PLANS).nullable() }))
+  const { plan, period } = await readBody(c, z.object({ plan: z.enum(CATALOG_PLANS).nullable(), period: z.enum(PERIODS).default('month') }))
+  if (plan) {
+    const entry = (await loadCatalog(c.env)).find((p) => p.plan === plan)
+    if (!entry?.offered || (period === 'year' && entry.priceYear === null)) throw new ApiError(409, 'plan_not_offered')
+  }
   const t = c.get('tenant').id
   const at = new Date().toISOString()
   await c.env.DB.batch([
     c.env.DB.prepare(
-      `INSERT INTO subscriptions (tenant_id, requested_plan, requested_at, updated_at) VALUES (?1, ?2, ?3, ?4)
-       ON CONFLICT (tenant_id) DO UPDATE SET requested_plan = ?2, requested_at = ?3, updated_at = ?4`,
-    ).bind(t, plan, plan && at, at),
-    auditStatement(c.env.DB, { tenantId: t, actorId: c.get('user').id, action: plan ? 'plan.requested' : 'plan.request_cancelled', metadata: { plan } }),
+      `INSERT INTO subscriptions (tenant_id, requested_plan, requested_at, updated_at, requested_period) VALUES (?1, ?2, ?3, ?4, ?5)
+       ON CONFLICT (tenant_id) DO UPDATE SET requested_plan = ?2, requested_at = ?3, updated_at = ?4, requested_period = ?5`,
+    ).bind(t, plan, plan && at, at, period),
+    auditStatement(c.env.DB, { tenantId: t, actorId: c.get('user').id, action: plan ? 'plan.requested' : 'plan.request_cancelled', metadata: { plan, period } }),
   ])
+  return c.json({ ok: true })
+})
+
+/** The reseller then sees the name, the plan and its price. Never customers, messages or the team. */
+business.post('/reseller', allow('settings.write'), async (c) => {
+  const { code } = await readBody(c, z.object({ code: resellerCode }))
+  const t = c.get('tenant').id
+  await rateLimit(c, 'reseller-link', c.get('user').id, 10, 3600)
+  if (!(await findReseller(c.env, code))) throw new ApiError(422, 'validation_failed', [{ path: 'code', code: 'reseller_unknown' }])
+  const linked = await linkStatement(c.env, t, code, new Date().toISOString()).run()
+  if (linked.meta.changes === 0) throw new ApiError(409, 'reseller_already')
+  await auditStatement(c.env.DB, { tenantId: t, actorId: c.get('user').id, action: 'reseller.linked' }).run()
+  return c.json({ ok: true })
+})
+business.delete('/reseller', allow('settings.write'), async (c) => {
+  const t = c.get('tenant').id
+  const left = await unlinkStatement(c.env, t).run()
+  if (left.meta.changes === 0) throw notFound()
+  await auditStatement(c.env.DB, { tenantId: t, actorId: c.get('user').id, action: 'reseller.unlinked' }).run()
   return c.json({ ok: true })
 })
 

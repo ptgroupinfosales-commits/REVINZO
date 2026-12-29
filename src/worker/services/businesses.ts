@@ -7,6 +7,7 @@ import type { Env } from '../env'
 import { auditStatement } from '../lib/audit'
 import { newId, randomToken } from '../lib/crypto'
 import { storedKind } from './care'
+import { trialStatement } from './plans'
 
 /** A complete new business with its owner. The person must exist or be added earlier in the same batch. */
 export function createBusinessStatements(env: Env, tenantId: string, userId: string, b: z.output<typeof businessSchema>): D1PreparedStatement[] {
@@ -30,6 +31,7 @@ export function createBusinessStatements(env: Env, tenantId: string, userId: str
       db.prepare('INSERT INTO care_rules (id, tenant_id, kind, variant, channel, offset_hours, content, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
         .bind(newId(), tenantId, storedKind(kind).kind, storedKind(kind).variant, 'email', DEFAULT_CARE[kind].offsetHours, JSON.stringify(DEFAULT_CARE[kind].content), at, at),
     ),
+    trialStatement(env, tenantId, at),
     auditStatement(db, { tenantId, actorId: userId, action: 'business.created' }),
   ]
 }

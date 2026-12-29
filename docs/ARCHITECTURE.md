@@ -35,6 +35,7 @@ Account emails and consent confirmations: EmailTransport (simulated, or Brevo)
 | The rules for the return status exist twice: in SQL and in `test/reference` | Tests compare both on random histories |
 | Outbox table instead of a queue service | No paid product; atomic with the data; easy to inspect |
 | The job picks businesses with work, longest waiting first, within a query budget | One run has a database query limit; no business can block the others |
+| Plan limits checked in the code and again by database triggers | Two people saving at the same moment cannot pass a limit |
 | Limits follow the Cloudflare plan | A run that stops continues later. See CLOUDFLARE_LIMITS |
 | Account emails do not use the campaign outbox | A paused or limited campaign must not block a password reset, and the other way round |
 | Links are stored as hashes and spent inside the transaction | A copy of the database opens nothing; using a link twice at once works once |
@@ -67,7 +68,9 @@ it is retried only when the provider supports idempotency keys; otherwise it end
   refuses to enable a module that is `planned` or `simulated`.
 - **Simulation of a module** — pure steps in `src/shared/domain/lab.ts`, one state per business in `lab_states`. It reads and writes no other
   table, and `/api/lab` answers 404 in production.
-- **Plan** — limits and modules per plan are in `src/shared/plans.ts`. A business without a row in `subscriptions` is a pilot without limits.
+- **Plan** — prices, limits and modules are rows in `plan_catalog`, changed by platform administrators. A business without a row in `subscriptions` is a pilot without limits.
+- **Reseller** — `requireReseller` takes the reseller from the signed-in person. `services/resellers.ts` holds the only query on businesses; a test refuses
+  any table with customers, messages or names of people in it.
 - **Language** — add the code to `LANGUAGES` and a dictionary; the compiler lists what is missing.
 
 ## Recovery

@@ -22,9 +22,11 @@ import { lab } from './routes/lab'
 import { loyalty } from './routes/loyalty'
 import { platform } from './routes/platform'
 import { publicRoutes } from './routes/public'
+import { reseller } from './routes/reseller'
 import { qr } from './routes/qr'
 import { reports } from './routes/reports'
 import { sync } from './routes/sync'
+import { limitError } from './services/plans'
 
 const tooLarge = () => {
   throw new ApiError(413, 'body_too_large')
@@ -85,6 +87,7 @@ app.route('/auth', auth)
 
 app.use(requireUser)
 app.route('/platform', platform)
+app.route('/reseller', reseller)
 
 // Everything below belongs to one business: requireTenant decides which, from the session.
 app.use(requireTenant)
@@ -100,7 +103,8 @@ app.route('/reports', reports)
 app.route('/sync', sync)
 
 app.notFound((c) => c.json({ error: { code: 'not_found' } }, 404))
-app.onError((error, c) => {
+app.onError((thrown, c) => {
+  const error = limitError(thrown) ?? thrown
   if (error instanceof ApiError) {
     return c.json({ error: { code: error.code, details: error.details } }, error.status)
   }

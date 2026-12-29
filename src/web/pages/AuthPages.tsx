@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { BUSINESS_TYPES, COUNTRY_CODES, LANGUAGES } from '../../shared/constants'
 import { LanguagePicker } from '../components/LanguagePicker'
 import { Logo } from '../components/Shell'
@@ -86,6 +86,9 @@ export function SignupPage() {
   const { t, language } = useI18n()
   const { busy, error, run } = useAction()
   const [sent, setSent] = useState(false)
+  const [params] = useSearchParams()
+  const code = params.get('reseller')
+  const reseller = useApi<{ name: string }>(code ? `/auth/reseller/${encodeURIComponent(code)}` : null)
   const names = new Intl.DisplayNames(language, { type: 'region' })
   if (sent) {
     return (
@@ -110,11 +113,14 @@ export function SignupPage() {
               email: f.email,
               password: f.password,
               language,
+              // An unknown link stops nobody from signing up.
+              ...(reseller.data ? { resellerCode: code } : {}),
               business: { name: f.business, businessType: f.type, country: f.country, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Amsterdam', defaultLanguage: f.defaultLanguage },
             })
           }).then(setSent)
         }}
       >
+        {reseller.data && <Notice>{t('reseller.signup', { name: reseller.data.name })}</Notice>}
         <TextField label={t('field.businessName')} name="business" autoComplete="organization" maxLength={100} required />
         <div className="cols">
           <SelectField label={t('field.businessType')} name="type">

@@ -192,3 +192,14 @@ export const requirePlatformAdmin: MiddlewareHandler<AppContext> = async (c, nex
   if (!c.get('user').twoStep) throw new ApiError(403, 'two_step_required')
   await next()
 }
+
+/** The reseller comes from the account, never from the request. Their area shows several businesses, so it needs two-step sign-in. */
+export const requireReseller: MiddlewareHandler<AppContext> = async (c, next) => {
+  const row = await c.env.DB.prepare(
+    `SELECT r.id, r.name, r.code, r.commission_percent AS percent, r.commission_months AS months FROM reseller_users u JOIN resellers r ON r.id = u.reseller_id WHERE u.user_id = ? AND r.status = 'active'`,
+  ).bind(c.get('user').id).first<AppContext['Variables']['reseller']>()
+  if (!row) throw new ApiError(404, 'not_found')
+  if (!c.get('user').twoStep) throw new ApiError(403, 'reseller_two_step')
+  c.set('reseller', row)
+  await next()
+}

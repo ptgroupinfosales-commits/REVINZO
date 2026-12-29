@@ -9,6 +9,8 @@ import type { Permission } from '../../shared/permissions'
 export interface Me {
   user: { id: string; email: string; name: string; language: Language; isPlatformAdmin: boolean; twoStep: boolean; emailVerified: boolean }
   csrfToken: string
+  /** Name of the reseller this person works for. */
+  reseller: string | null
   businesses: { id: string; name: string; role: Role; status: string }[]
   business: null | {
     id: string
@@ -89,7 +91,7 @@ export interface Overview {
   active: number
   unresolved: number
   noVisits: number
-  setup: { visits: boolean; consent: boolean; care: boolean; campaign: boolean; loyalty: boolean; booking: boolean }
+  setup: { visits: boolean; consent: boolean; care: boolean; campaign: boolean; loyalty: boolean; booking: boolean; security: boolean }
   weeks: { from: string; to: string; visits: number }[]
   todo: { pendingCheckins: number; unresolvedBookings: number; openComplaints: number }
 }

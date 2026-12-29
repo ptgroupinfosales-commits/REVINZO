@@ -89,7 +89,7 @@ growth.get('/overview', async (c) => {
     freshness: await loadFreshness(c.env, t, now),
     ...counted,
     /** What a new business still has to set up, so the first page can lead the way. */
-    setup: { ...Object.fromEntries(Object.entries(setup!.results[0] as Record<string, number>).map(([k, v]) => [k, v === 1])), booking: t.settings.contact.bookingUrl !== '' },
+    setup: { ...Object.fromEntries(Object.entries(setup!.results[0] as Record<string, number>).map(([k, v]) => [k, v === 1])), booking: t.settings.contact.bookingUrl !== '', security: c.get('user').twoStep },
     todo: { pendingCheckins: n(checkins), unresolvedBookings: n(unresolved), openComplaints: n(feedback) },
   })
 })
