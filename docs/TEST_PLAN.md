@@ -68,6 +68,8 @@ Files are in `test/integration` unless they start with `e2e` or `test/unit`.
 | Stored return status equals the rules, also after every kind of change | `scale`, compared with `test/reference/retention.ts` |
 | Plans: limits, end date, requests, administration | `plans`; `e2e/account` |
 | Prices and limits set by an administrator, agreed prices, trials, limits at the same moment, resellers and their separation | `catalog`; `e2e/reseller` |
+| Requests for a visit: link, planning twice at once, merging, erasure, no reminder meanwhile | `booking-requests`; `e2e/booking` |
+| Deleting your own account, invitations by email | `own-account`; `e2e/booking` |
 | Simulations: isolation, not in production, no real records | `lab`; `test/unit/lab`; `e2e/lab` |
 | Real adapters stay locked; invented answers | `test/unit/providers` |
 | Confirming an invitation and a sign-up with simulated email | `hosted`, `account-email`; `e2e/account` |
@@ -81,8 +83,8 @@ Files are in `test/integration` unless they start with `e2e` or `test/unit`.
 | Check | Result |
 | --- | --- |
 | Types and lint | No errors, no warnings |
-| Unit and integration | 339 of 339 passed |
-| End to end | 74 of 74 passed |
+| Unit and integration | 352 of 352 passed |
+| End to end | 76 of 76 passed |
 | Build, dry-run for TEST | Passed |
 | `npm audit` | 0 known vulnerabilities |
 
@@ -92,8 +94,9 @@ well. One was a mistake in the test. No test was removed or weakened to pass.
 
 ## Going back, tried on 29 and 30 December 2026
 
-- The version before migration 0015 (`6aa159e`) ran its own tests on the database with it: 325 of 327 passed. The two failures compare the list of
-  migration names and of shared tables.
+- The version before migration 0016 (`6ed5d23`) ran its own tests on the database with it: 337 of 339 passed. One failure only compares the list of
+  migration names. The other, a two-step test, did not come back in three more runs; the likely cause is a test helper that made a code just before it
+  expired, now corrected. In 62 rounds of three sign-ins at once with the same code, exactly one got in each time.
 - The version before migration 0014 (`95fb872`) ran its own tests on the database with it: 309 of 311 passed. The two
   failures compare the list of migration names and of shared tables. The code can be rolled back without touching the database.
 - The version before migration 0013 (`b9af86a`) ran its own tests on the database with migration 0013: 284 of 285 passed. The one failure compares the list

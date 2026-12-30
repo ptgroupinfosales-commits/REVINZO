@@ -7,6 +7,7 @@ import { allow, requireModule } from '../lib/auth'
 import { newId } from '../lib/crypto'
 import { notFound } from '../lib/errors'
 import { readBody } from '../lib/util'
+import { takesRequests } from '../services/booking-requests'
 import { remembered } from '../services/answers'
 import { matches, segmentValues, settleFor } from '../services/audience'
 import { CUSTOMERS, loadFreshness, queryCustomers, toSnapshot, type SnapshotRow } from '../services/snapshots'
@@ -69,10 +70,11 @@ growth.get('/overview', async (c) => {
     }
   })
   // What people act on right now is always counted anew. These read a few rows only.
-  const [checkins, unresolved, feedback, setup] = await c.env.DB.batch([
+  const [checkins, unresolved, feedback, requests, setup] = await c.env.DB.batch([
     c.env.DB.prepare(`SELECT COUNT(*) AS n FROM checkins WHERE tenant_id = ? AND status = 'pending'`).bind(t.id),
     c.env.DB.prepare(`SELECT COUNT(*) AS n FROM appointments WHERE tenant_id = ? AND status = 'booked' AND start_at < ? AND start_at > ?`).bind(t.id, now.toISOString(), ago(14)),
     c.env.DB.prepare(`SELECT COUNT(*) AS n FROM feedback WHERE tenant_id = ? AND rating <= 3 AND handled_at IS NULL`).bind(t.id),
+    c.env.DB.prepare(`SELECT COUNT(*) AS n FROM booking_requests WHERE tenant_id = ? AND status = 'open'`).bind(t.id),
     c.env.DB.prepare(
       `SELECT EXISTS (SELECT 1 FROM appointments WHERE tenant_id = ?1 AND status = 'completed') AS visits,
          EXISTS (SELECT 1 FROM consents WHERE tenant_id = ?1 AND purpose = 'marketing' AND status = 'granted') AS consent,
@@ -89,8 +91,8 @@ growth.get('/overview', async (c) => {
     freshness: await loadFreshness(c.env, t, now),
     ...counted,
     /** What a new business still has to set up, so the first page can lead the way. */
-    setup: { ...Object.fromEntries(Object.entries(setup!.results[0] as Record<string, number>).map(([k, v]) => [k, v === 1])), booking: t.settings.contact.bookingUrl !== '', security: c.get('user').twoStep },
-    todo: { pendingCheckins: n(checkins), unresolvedBookings: n(unresolved), openComplaints: n(feedback) },
+    setup: { ...Object.fromEntries(Object.entries(setup!.results[0] as Record<string, number>).map(([k, v]) => [k, v === 1])), booking: t.settings.contact.bookingUrl !== '' || takesRequests(t, c.get('modules')), security: c.get('user').twoStep },
+    todo: { pendingCheckins: n(checkins), unresolvedBookings: n(unresolved), openComplaints: n(feedback), bookingRequests: n(requests) },
   })
 })
 

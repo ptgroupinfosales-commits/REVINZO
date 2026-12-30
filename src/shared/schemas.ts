@@ -6,6 +6,7 @@ import {
   CARE_KINDS,
   CHANNELS,
   COUNTRY_CODES,
+  DAY_PARTS,
   LANGUAGES,
   PURPOSES,
   ROLES,
@@ -94,6 +95,20 @@ export const appointmentSchema = z.object({
   startAt: iso,
   status: z.enum(APPOINTMENT_STATUSES),
 })
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((v) => {
+  const t = Date.parse(`${v}T00:00:00Z`)
+  return !Number.isNaN(t) && new Date(t).toISOString().startsWith(v)
+}, 'invalid_date')
+export const bookingRequestSchema = z.object({
+  token: z.string().max(300),
+  day,
+  part: z.enum(DAY_PARTS),
+  serviceId: id.nullable().default(null),
+  note: z.string().trim().max(300).default(''),
+})
+export const bookingWithdrawSchema = z.object({ token: z.string().max(300) })
+/** The team plans the visit at a moment of its own choice. */
+export const planRequestSchema = appointmentSchema.omit({ status: true })
 export const consentChangeSchema = z.object({
   channel: z.enum(CHANNELS),
   purpose: z.enum(PURPOSES),

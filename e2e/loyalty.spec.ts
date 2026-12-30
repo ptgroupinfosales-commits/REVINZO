@@ -7,7 +7,7 @@ test('loyalty: start the program, invite a friend, give a reward', async ({ page
   const { id } = await dueCustomer(page, haircut, 'Rosa')
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Getting started' })).toBeVisible()
-  await expect(page.getByText('Next: Add your booking link')).toBeVisible()
+  await expect(page.getByText('Next: Switch on an automatic message')).toBeVisible()
   await page.getByText('Show all steps').click()
   await page.getByRole('link', { name: 'Start your loyalty program' }).click()
   await page.getByLabel('Points per visit').fill('15')

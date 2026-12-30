@@ -63,4 +63,7 @@ export const DAY_MS = 86_400_000
 export const HOUR_MS = 3_600_000
 
 /** Shortest password of a platform administrator. They reach every business, so theirs is longer. */
+/** When a customer would like to come. */
+export const DAY_PARTS = ['any', 'morning', 'afternoon', 'evening'] as const
+export type DayPart = (typeof DAY_PARTS)[number]
 export const ADMIN_PASSWORD_MIN = 14

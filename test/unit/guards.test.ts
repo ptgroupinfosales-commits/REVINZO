@@ -14,7 +14,7 @@ const read = (dir: string): { file: string; text: string }[] =>
 describe('the source code', () => {
   /** Reviewed one by one: clean-up of everything that is old, and rows found by a secret or by the signed-in person. */
   const REVIEWED = [
-    /^DELETE FROM (sessions|invitations|checkins) WHERE [^;]*(expires_at|created_at) < \?$/,
+    /^DELETE FROM (sessions|invitations|checkins|booking_requests) WHERE [^;]*(expires_at|created_at) < \?$/,
     /^UPDATE import_rows SET data = NULL, before_data = NULL WHERE data IS NOT NULL AND import_id IN \(SELECT id FROM imports WHERE created_at < \?\)$/,
     /^(DELETE FROM|UPDATE) sessions .*WHERE (token_hash = \?|user_id = \?)/,
     /^SELECT token_hash = \?1 AS current, .* FROM sessions WHERE user_id = \?2/,

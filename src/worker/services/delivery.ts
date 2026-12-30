@@ -9,6 +9,7 @@ import type { Env, Tenant } from '../env'
 import { randomToken, signToken } from '../lib/crypto'
 import { log } from '../lib/log'
 import type { MessageProvider } from '../providers/message-provider'
+import { requestUrl, takesRequests } from './booking-requests'
 import { addressFor, addressHash, addressMark, contactBlock, loadConsentState, type ConsentState } from './consent'
 import { birthdaysToday, RETURN_STATUS } from './care'
 import { cardUrl } from './loyalty'
@@ -62,7 +63,7 @@ export async function renderMessage(
   customer: { id: string; firstName: string; language: Language | null; phone?: string | null },
   channel: Channel,
   purpose: Purpose,
-  extra: { qrCode: string | null; serviceName?: string; startAt?: string; appointmentId?: string; cardVersion?: number },
+  extra: { qrCode: string | null; takesRequests?: boolean; serviceName?: string; startAt?: string; appointmentId?: string; cardVersion?: number },
 ): Promise<RenderedMessage> {
   const language = pickLanguage(content, customer.language, tenant.defaultLanguage)
   const text = content[language]!
@@ -72,7 +73,7 @@ export async function renderMessage(
     first_name: customer.firstName,
     business_name: tenant.name,
     service_name: extra.serviceName ?? '',
-    booking_link: tenant.settings.contact.bookingUrl || (extra.qrCode ? `${env.PUBLIC_ORIGIN}/q/${extra.qrCode}` : ''),
+    booking_link: extra.takesRequests && usesVariable(text.subject + text.body, 'booking_link') ? await requestUrl(env, tenant.id, customer.id, extra.cardVersion) : tenant.settings.contact.bookingUrl || (extra.qrCode ? `${env.PUBLIC_ORIGIN}/q/${extra.qrCode}` : ''),
     unsubscribe_link: unsubscribeUrl,
     appointment_time: extra.startAt
       ? new Intl.DateTimeFormat(LOCALES[language], { dateStyle: 'medium', timeStyle: 'short', timeZone: tenant.timezone }).format(
@@ -106,7 +107,7 @@ type RuleSource = { id: string; enabled: number; content: string }
 type AppointmentSource = { id: string; status: string; start_at: string; customer_id: string | null; service_name: string | null }
 
 /** Everything needed to decide about one batch, read at once: per message this would be ten queries. */
-async function loadBatch(env: Env, tenant: Tenant, batch: MessageRow[], now: Date) {
+async function loadBatch(env: Env, tenant: Tenant, batch: MessageRow[], modules: Record<ModuleKey, boolean>, now: Date) {
   const list = (key: 'customer_id' | 'campaign_id' | 'care_rule_id' | 'appointment_id') => JSON.stringify([...new Set(batch.map((m) => m[key]).filter((v) => v !== null))])
   const customerIds = [...new Set(batch.map((m) => m.customer_id))]
   const [campaigns, rules, appointments, services, qr, frequency, people] = (await env.DB.batch([
@@ -122,7 +123,7 @@ async function loadBatch(env: Env, tenant: Tenant, batch: MessageRow[], now: Dat
       `SELECT customer_id, COUNT(*) AS n FROM messages WHERE tenant_id = ? AND customer_id IN (SELECT value FROM json_each(?)) AND purpose = 'marketing'
          AND status IN ('sent','dispatching') AND dispatched_at > ? GROUP BY customer_id`,
     ).bind(tenant.id, list('customer_id'), new Date(now.getTime() - tenant.settings.messaging.marketingPeriodDays * DAY_MS).toISOString()),
-    env.DB.prepare('SELECT id, card_version AS cardVersion, COALESCE(birthday IN (SELECT value FROM json_each(?)), 0) AS birthdayToday FROM customers WHERE tenant_id = ? AND id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(birthdaysToday(now, tenant.timezone).days), tenant.id, list('customer_id')),
+    env.DB.prepare(`SELECT id, card_version AS cardVersion, COALESCE(birthday IN (SELECT value FROM json_each(?)), 0) AS birthdayToday, EXISTS (SELECT 1 FROM booking_requests q WHERE q.tenant_id = customers.tenant_id AND q.customer_id = customers.id AND q.status = 'open') AS asked FROM customers WHERE tenant_id = ? AND id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(birthdaysToday(now, tenant.timezone).days), tenant.id, list('customer_id')),
   ])) as [
     D1Result<CampaignSource>,
     D1Result<RuleSource>,
@@ -130,7 +131,7 @@ async function loadBatch(env: Env, tenant: Tenant, batch: MessageRow[], now: Dat
     D1Result<{ id: string; name: string }>,
     D1Result<{ code: string }>,
     D1Result<{ customer_id: string; n: number }>,
-    D1Result<{ id: string; cardVersion: number; birthdayToday: number }>,
+    D1Result<{ id: string; cardVersion: number; birthdayToday: number; asked: number }>,
   ]
   const byId = <T extends { id: string }>(rows: T[]) => new Map(rows.map((r) => [r.id, r]))
   const consent = new Map<Channel, ConsentState>()
@@ -141,6 +142,7 @@ async function loadBatch(env: Env, tenant: Tenant, batch: MessageRow[], now: Dat
     appointments: byId(appointments.results),
     services: byId(services.results),
     qrCode: qr.results[0]?.code ?? null,
+    takesRequests: takesRequests(tenant, modules),
     customers: byId(await loadSnapshots(env, tenant, now, customerIds)),
     consent,
     freshness: await loadFreshness(env, tenant, now),
@@ -188,6 +190,8 @@ async function finalCheck(env: Env, tenant: Tenant, m: MessageRow, data: Batch, 
   if ((rules?.excludeBooked || returnStatus) && (status === 'booked' || status === 'unresolved')) {
     return skip('already_booked')
   }
+  // Asking someone to book who has just asked for a day would look careless.
+  if ((rules?.excludeBooked || returnStatus) && data.people.get(m.customer_id)?.asked) return skip('visit_requested')
   // Someone who came back after the audience was approved is no longer "due" or "inactive".
   const audienceIsLapsed = rules && (rules.retention.length > 0 || rules.lastVisitBeforeDays !== null || rules.maxVisits !== null)
   if (audienceIsLapsed && c && lastVisitAt && lastVisitAt > c.submitted_at) return skip('visited_since')
@@ -207,6 +211,7 @@ async function finalCheck(env: Env, tenant: Tenant, m: MessageRow, data: Batch, 
   const serviceName = returnStatus ? data.services.get(customer.retention.interval?.serviceId ?? '')?.name : (a?.service_name ?? undefined)
   const message = await renderMessage(env, tenant, contentSchema.parse(JSON.parse(source)), customer, m.channel, m.purpose, {
     qrCode: data.qrCode,
+    takesRequests: data.takesRequests,
     serviceName,
     startAt: a?.start_at,
     appointmentId: m.appointment_id ?? undefined,
@@ -243,6 +248,7 @@ async function passGate(env: Env, tenant: Tenant, group: Ready[], lease: string,
              AND a.customer_id = messages.customer_id AND a.status = CASE messages.kind WHEN 'pre_service' THEN 'booked' ELSE 'completed' END))
        AND (g.unless_booked = 0 OR NOT EXISTS (SELECT 1 FROM appointments a WHERE a.tenant_id = ?5 AND a.customer_id = messages.customer_id
              AND a.status = 'booked' AND a.start_at > ?1))
+       AND (g.unless_booked = 0 OR NOT EXISTS (SELECT 1 FROM booking_requests q WHERE q.tenant_id = ?5 AND q.customer_id = messages.customer_id AND q.status = 'open'))
        AND NOT EXISTS (SELECT 1 FROM consents k WHERE k.tenant_id = ?5 AND k.customer_id = messages.customer_id
              AND k.channel = messages.channel AND k.purpose = messages.purpose AND k.status = 'withdrawn')
        AND NOT EXISTS (SELECT 1 FROM suppressions s WHERE s.tenant_id = ?5 AND s.channel = messages.channel AND s.address_hash = g.address_hash
@@ -380,7 +386,7 @@ export async function processTenant(
   const failed = (list: MessageRow[], error: unknown) => list.forEach((m) => log('error', 'message_processing_failed', { messageId: m.id, error: String(error) }))
 
   summary.claimed = claimed.length
-  const data = claimed.length ? await loadBatch(env, tenant, claimed, now) : null
+  const data = claimed.length ? await loadBatch(env, tenant, claimed, modules, now) : null
   let group: Ready[] = []
   const send = async () => {
     const list = group

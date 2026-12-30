@@ -11,6 +11,8 @@ import { processTenant } from './services/delivery'
 
 const IMPORT_ROW_DAYS = 30
 const CHECKIN_DAYS = 90
+/** Longer than the 90 days a customer can ask ahead. */
+const BOOKING_REQUEST_DAYS = 180
 function countQueries(env: Env): { env: Env; used: () => number } {
   let n = 0
   const DB = new Proxy(env.DB, {
@@ -123,6 +125,8 @@ export async function cleanUp(env: Env, now: Date): Promise<void> {
     ).bind(ago(IMPORT_ROW_DAYS)),
     env.DB.prepare(`DELETE FROM checkins WHERE status <> 'confirmed' AND created_at < ?`).bind(ago(CHECKIN_DAYS)),
     ...['pending_signups', 'auth_tokens', 'consent_requests', 'admin_invites'].map((table) => env.DB.prepare(`DELETE FROM ${table} WHERE expires_at < ?`).bind(now.toISOString())),
+    // Nobody needs a wish for a day long gone.
+    env.DB.prepare('DELETE FROM booking_requests WHERE created_at < ?').bind(ago(BOOKING_REQUEST_DAYS)),
     env.DB.prepare('DELETE FROM mock_emails WHERE created_at < ?').bind(ago(1)),
     env.DB.prepare('DELETE FROM invitations WHERE expires_at < ?').bind(ago(IMPORT_ROW_DAYS)),
   ])

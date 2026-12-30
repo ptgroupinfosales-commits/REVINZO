@@ -222,6 +222,9 @@ export const login = (email: string, code?: string, password = PASSWORD) => new 
 export async function withTwoStep(b: Business) {
   const { secret, uri } = await b.owner.ok('POST', '/auth/two-step/setup', { password: PASSWORD })
   // An older code leaves the current one free for the test itself.
+  // Just before the next half minute it would be too old on arrival, so wait for that.
+  const left = 30_000 - (Date.now() % 30_000)
+  if (left < 1500) await new Promise((r) => setTimeout(r, left))
   const { recoveryCodes } = await b.owner.ok('POST', '/auth/two-step/enable', { code: await totpCode(secret, step() - 1) })
   return { secret: secret as string, uri: uri as string, recoveryCodes: recoveryCodes as string[], email: await emailOf(b.owner) }
 }

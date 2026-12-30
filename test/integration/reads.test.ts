@@ -68,9 +68,13 @@ it('a stored answer is replaced as soon as a visit, a customer, a service or a r
 it('a change during the count is not hidden by the older result', async () => {
   const b = await createBusiness()
   await fill(b, 5)
+  let once = true
   const slow = { ...env, DB: new Proxy(env.DB, { get: (db, key) => (key === 'batch' ? async (list: D1PreparedStatement[]) => {
     const r = await db.batch(list)
-    if (r.length === 5) await createCustomer(b)
+    if (r.length === 5 && once) {
+      once = false
+      await createCustomer(b)
+    }
     return r
   } : (Reflect.get(db, key, db) as () => unknown).bind(db)) }) }
   const res = await app.request('http://localhost/api/growth/overview', { headers: { cookie: b.owner.cookie } }, slow, createExecutionContext())

@@ -71,6 +71,8 @@ it is retried only when the provider supports idempotency keys; otherwise it end
 - **Plan** — prices, limits and modules are rows in `plan_catalog`, changed by platform administrators. A business without a row in `subscriptions` is a pilot without limits.
 - **Reseller** — `requireReseller` takes the reseller from the signed-in person. `services/resellers.ts` holds the only query on businesses; a test refuses
   any table with customers, messages or names of people in it.
+- **Requests for a visit** — `services/booking-requests.ts` decides when the form is used. `{{booking_link}}` leads to the booking page of the business, else to
+  the form (`/b/<token>`), else to the QR page.
 - **Language** — add the code to `LANGUAGES` and a dictionary; the compiler lists what is missing.
 
 ## Recovery

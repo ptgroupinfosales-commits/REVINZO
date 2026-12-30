@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { useParams, useSearchParams } from 'react-router'
-import { CHANNELS, type Channel, type Language } from '../../shared/constants'
-import { Badge, Button, Check, ErrorNotice, Load, Notice, TextArea, TextField } from '../components/ui'
+import { Link, useParams, useSearchParams } from 'react-router'
+import { CHANNELS, DAY_PARTS, type Channel, type DayPart, type Language } from '../../shared/constants'
+import { Badge, Button, Check, ErrorNotice, Load, Notice, SelectField, TextArea, TextField } from '../components/ui'
 import { api } from '../lib/api'
 import { useAction, useApi } from '../lib/hooks'
 import { useI18n } from '../lib/i18n'
@@ -342,8 +342,149 @@ interface CardData {
   pointsPerVisit: number
   rewards: { name: string; points: number }[]
   bookingUrl: string
+  /** The link of this card also opens the form to ask for a day. */
+  takesRequests: boolean
   referralPoints: number
   referralUrl: string | null
+}
+
+interface BookingRequest {
+  day: string
+  part: DayPart
+  serviceId: string | null
+  note: string
+}
+interface BookingPageData {
+  businessName: string
+  language: Language
+  /** False when the business no longer takes requests here. */
+  open: boolean
+  firstDay: string
+  lastDay: string
+  services: { id: string; name: string }[]
+  request: BookingRequest | null
+  phone: string
+  bookingUrl: string
+}
+
+/** A wish for a day, not a booking: the page says so before and after sending. */
+export function BookingRequestPage() {
+  const { token = '' } = useParams()
+  const { t, date } = useI18n()
+  const page = useApi<BookingPageData>(`/public/booking/${encodeURIComponent(token)}`)
+  const { busy, error, run } = useAction()
+  const [editing, setEditing] = useState(false)
+  const [withdrawn, setWithdrawn] = useState(false)
+  useSuggestedLanguage(page.data?.language)
+  return (
+    <PublicLayout name={page.data?.businessName}>
+      <Load {...page}>
+        {(p) => {
+          const service = p.services.find((s) => s.id === p.request?.serviceId)
+          if (p.request && !editing) {
+            return (
+              <div className="stack-lg">
+                <h1>{t('bookingPage.sent')}</h1>
+                <section className="card stack">
+                  <p>
+                    <strong>{date(`${p.request.day}T12:00:00Z`, 'UTC')}</strong>, {t(`dayPart.${p.request.part}`).toLowerCase()}
+                    {service && ` · ${service.name}`}
+                  </p>
+                  {p.request.note && <p className="pre">{p.request.note}</p>}
+                </section>
+                <Notice tone="warn">{t('bookingPage.notYet', { business: p.businessName })}</Notice>
+                {p.phone && (
+                  <a className="btn btn-secondary btn-wide" href={`tel:${p.phone.replace(/[^\d+]/g, '')}`}>
+                    {t('field.phone')}: {p.phone}
+                  </a>
+                )}
+                <ErrorNotice error={error} />
+                <div className="actions">
+                  {p.open && (
+                    <Button variant="secondary" onClick={() => setEditing(true)}>
+                      {t('bookingPage.change')}
+                    </Button>
+                  )}
+                  <Button
+                    variant="quiet"
+                    busy={busy}
+                    onClick={() =>
+                      void run(() => api.post('/public/booking/withdraw', { token })).then((ok) => {
+                        if (!ok) return
+                        setWithdrawn(true)
+                        page.reload()
+                      })
+                    }
+                  >
+                    {t('bookingPage.withdraw')}
+                  </Button>
+                </div>
+              </div>
+            )
+          }
+          if (!p.open) {
+            return (
+              <div className="stack-lg">
+                <h1>{t('bookingPage.title')}</h1>
+                {withdrawn && <Notice tone="good">{t('bookingPage.withdrawn')}</Notice>}
+                {p.bookingUrl ? (
+                  <a className="btn btn-primary btn-wide" href={p.bookingUrl} rel="noopener noreferrer">
+                    {t('qrPage.book')}
+                  </a>
+                ) : (
+                  <Notice>{t('bookingPage.closed', { business: p.businessName })}</Notice>
+                )}
+              </div>
+            )
+          }
+          return (
+            <form
+              className="stack-lg"
+              onSubmit={(e) => {
+                e.preventDefault()
+                const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>
+                void run(() => api.post('/public/booking', { token, day: f.day, part: f.part, serviceId: f.service || null, note: f.note })).then((ok) => {
+                  if (!ok) return
+                  setWithdrawn(false)
+                  setEditing(false)
+                  page.reload()
+                })
+              }}
+            >
+              <div>
+                <h1>{t('bookingPage.title')}</h1>
+                <p>{t('bookingPage.body', { business: p.businessName })}</p>
+              </div>
+              {withdrawn && <Notice tone="good">{t('bookingPage.withdrawn')}</Notice>}
+              <TextField label={t('bookingPage.day')} name="day" type="date" min={p.firstDay} max={p.lastDay} defaultValue={p.request?.day} error={error?.fields.day} required />
+              <SelectField label={t('bookingPage.part')} name="part" defaultValue={p.request?.part ?? 'any'}>
+                {DAY_PARTS.map((part) => (
+                  <option key={part} value={part}>
+                    {t(`dayPart.${part}`)}
+                  </option>
+                ))}
+              </SelectField>
+              {p.services.length > 0 && (
+                <SelectField label={t('field.service')} name="service" defaultValue={service?.id ?? ''}>
+                  <option value="">{t('bookingPage.anyService')}</option>
+                  {p.services.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </SelectField>
+              )}
+              <TextArea label={t('bookingPage.note')} name="note" maxLength={300} defaultValue={p.request?.note} />
+              <ErrorNotice error={error} />
+              <Button type="submit" busy={busy}>
+                {t('bookingPage.send')}
+              </Button>
+            </form>
+          )
+        }}
+      </Load>
+    </PublicLayout>
+  )
 }
 
 /** The personal loyalty card. Only shows; rewards are given at the desk. */
@@ -386,6 +527,11 @@ export function CardPage() {
               <a className="btn btn-primary btn-wide" href={p.bookingUrl} target="_blank" rel="noopener noreferrer">
                 {t('qrPage.book')}
               </a>
+            )}
+            {p.takesRequests && (
+              <Link className="btn btn-primary btn-wide" to={`/b/${token}`}>
+                {t('bookingPage.ask')}
+              </Link>
             )}
             {p.referralUrl && (
               <section className="card stack">

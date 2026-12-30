@@ -10,8 +10,6 @@
 - Brevo campaign email and Twilio SMS are written and tested with invented answers only. The code refuses to use them. Not written: WhatsApp,
   payment and AI, because the provider, the costs and the rules still have to be chosen. A real email campaign also needs bounce handling.
 - Account emails and confirmations are simulated. The Brevo adapter was tested with invented answers, never with Brevo itself.
-- Invitation links are passed on by hand.
-- A single user account can only be deleted together with its business.
 
 ## Behaviour to know
 
@@ -26,6 +24,12 @@
 - Consent for offers by email waits until the customer opens the link; at most 3 requests per address in 7 days and 40 per business per day.
 - Signing up must be finished within 24 hours, with the password chosen at the start.
 - One service per visit.
+- A request for a visit is a wish, not a booking. The app knows no opening hours or free times, and does not tell the customer about the answer: the
+  team contacts the customer. The form replaces the QR page in messages only when the business has no booking link of its own.
+- Whoever has the link in a message can send or withdraw a request for that customer. The page shows no name. Replacing the
+  loyalty card link of a customer also ends these links. Requests are deleted after 180 days.
+- Deleting your own account leaves what you did in the activity log, without a name. The only owner must appoint another owner or delete the business first.
+- On TEST invitation emails are only simulated; the owner still passes the link on.
 - An import holds at most 2,000 rows or 1 MB, and can be undone for 30 days.
 - The first business you sign in to is your oldest one.
 - Someone can block an account for 15 minutes with ten wrong passwords.
@@ -50,7 +54,7 @@
 
 - An emergency stop lets at most 5 messages finish that were already on their way.
 - The overview, recommendations and reports show the time of the count. Above 5,000 customers they can be up to 5 minutes old (reports 30).
-- A trial for new businesses starts for every new business, also a second one of the same person.
+- A trial starts once per person. Someone who deletes the account and signs up again gets another one.
 - A new plan limit counts at once, also for businesses that are already above it. They keep everything but cannot add more.
 - Messages have their own monthly limit per plan; the daily limits of the Cloudflare plan count as well.
 - Messages of a month are counted from the day this version was installed.

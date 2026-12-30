@@ -1,8 +1,8 @@
 import { Hono } from 'hono'
-import { CHANNELS, type Channel, type Language } from '../../shared/constants'
+import { CHANNELS, DAY_MS, type Channel, type Language } from '../../shared/constants'
 import { normalizeEmail, normalizePhone } from '../../shared/domain/phone'
 import { CONSENT_TEXT, CONSENT_TEXT_VERSION } from '../../shared/presets'
-import { checkinSchema, feedbackSchema, linkSchema, optOutSchema, preferencesSchema } from '../../shared/schemas'
+import { bookingRequestSchema, bookingWithdrawSchema, checkinSchema, feedbackSchema, linkSchema, optOutSchema, preferencesSchema } from '../../shared/schemas'
 import { qrConfigSchema } from '../../shared/settings'
 import type { AppContext, Env, Tenant } from '../env'
 import { auditStatement } from '../lib/audit'
@@ -11,6 +11,7 @@ import { newId, readToken } from '../lib/crypto'
 import { ApiError, notFound } from '../lib/errors'
 import { limitByIp, rateLimit } from '../lib/rate-limit'
 import { readBody } from '../lib/util'
+import { localDay, readRequestToken, REQUEST_DAYS, takesRequests } from '../services/booking-requests'
 import { addressHash, addressMark, consentStatements, suppressStatement } from '../services/consent'
 import { askConsent, confirmRequest, findRequest } from '../services/consent-requests'
 import { balanceOf, cardHolder, expiryOf, loadProgram, referralUrl, referrerOf } from '../services/loyalty'
@@ -220,6 +221,58 @@ publicRoutes.post('/feedback', requireSameOrigin, async (c) => {
   return c.json({ ok: true, reviewUrl: await reviewUrl(c.env, f.tenant) }, 201)
 })
 
+// --- Asking for a visit ---
+
+async function openRequestPage(env: Env, token: string) {
+  const found = await readRequestToken(env, token)
+  const tenant = found && (await loadTenant(env, found.tenantId))
+  if (!found || !tenant || tenant.status !== 'active') throw notFound()
+  const modules = await loadModules(env, tenant.id)
+  const now = new Date()
+  return { tenant, customerId: found.customerId, open: takesRequests(tenant, modules), first: localDay(now, tenant.timezone), last: localDay(new Date(now.getTime() + REQUEST_DAYS * DAY_MS), tenant.timezone) }
+}
+
+/** Shows no name: whoever has the link learns only which day was asked for. */
+publicRoutes.get('/booking/:token', async (c) => {
+  await limitByIp(c, 'public-read', 120, 60)
+  const p = await openRequestPage(c.env, c.req.param('token'))
+  const [customer, services, request] = await Promise.all([
+    getCustomer(c.env, p.tenant.id, p.customerId),
+    c.env.DB.prepare('SELECT id, name FROM services WHERE tenant_id = ? AND active = 1 ORDER BY name').bind(p.tenant.id).all<{ id: string; name: string }>(),
+    c.env.DB.prepare(`SELECT day, part, service_id AS serviceId, note FROM booking_requests WHERE tenant_id = ? AND customer_id = ? AND status = 'open'`).bind(p.tenant.id, p.customerId).first(),
+  ])
+  const { contact } = p.tenant.settings
+  return c.json({ businessName: p.tenant.name, language: customer.language ?? p.tenant.defaultLanguage, open: p.open, firstDay: p.first, lastDay: p.last, services: services.results, request, phone: contact.phone, bookingUrl: contact.bookingUrl })
+})
+
+publicRoutes.post('/booking', requireSameOrigin, async (c) => {
+  await limitByIp(c, 'booking', 20, 600)
+  const b = await readBody(c, bookingRequestSchema)
+  const p = await openRequestPage(c.env, b.token)
+  if (!p.open) throw new ApiError(409, 'requests_closed')
+  await rateLimit(c, 'booking-customer', p.customerId, 10, 86_400)
+  if (b.day < p.first || b.day > p.last) throw new ApiError(422, 'validation_failed', [{ path: 'day', code: 'day_out_of_range' }])
+  if (b.serviceId && !(await c.env.DB.prepare('SELECT 1 FROM services WHERE tenant_id = ? AND id = ? AND active = 1').bind(p.tenant.id, b.serviceId).first())) {
+    throw new ApiError(422, 'validation_failed', [{ path: 'serviceId', code: 'not_found' }])
+  }
+  const at = new Date().toISOString()
+  // A new id each time: a request that the team is looking at does not change under their hands.
+  await c.env.DB.batch([
+    c.env.DB.prepare(`DELETE FROM booking_requests WHERE tenant_id = ? AND customer_id = ? AND status = 'open'`).bind(p.tenant.id, p.customerId),
+    c.env.DB.prepare('INSERT INTO booking_requests (id, tenant_id, customer_id, service_id, day, part, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(newId(), p.tenant.id, p.customerId, b.serviceId, b.day, b.part, b.note, at),
+  ])
+  return c.json({ ok: true }, 201)
+})
+
+/** Always possible, also after the business stopped taking requests. */
+publicRoutes.post('/booking/withdraw', requireSameOrigin, async (c) => {
+  await limitByIp(c, 'booking', 20, 600)
+  const p = await openRequestPage(c.env, (await readBody(c, bookingWithdrawSchema)).token)
+  await c.env.DB.prepare(`UPDATE booking_requests SET status = 'withdrawn', note = '', closed_at = ? WHERE tenant_id = ? AND customer_id = ? AND status = 'open'`).bind(new Date().toISOString(), p.tenant.id, p.customerId).run()
+  return c.json({ ok: true })
+})
+
 // --- Loyalty card ---
 
 /** First name, points and rewards for whoever holds the personal link. Nothing can be changed or spent here. */
@@ -246,6 +299,7 @@ publicRoutes.get('/card/:token', async (c) => {
     pointsPerVisit: program.pointsPerVisit,
     rewards,
     bookingUrl: tenant.settings.contact.bookingUrl,
+    takesRequests: takesRequests(tenant, modules),
     referralPoints: program.referralPoints,
     referralUrl: modules.referral && program.referralPoints > 0 ? await referralUrl(c.env, tenant.id, customer.id) : null,
   })

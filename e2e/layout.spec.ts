@@ -10,7 +10,11 @@ for (const language of ['en', 'vi', 'nl', 'sk']) test(`every main page fits the 
   const { haircut } = await newBusiness(page, 'A salon with quite a long business name')
   const { id } = await dueCustomer(page, haircut, 'Maximiliana')
   const { url } = await api<{ url: string }>(page, 'GET', '/qr')
-  const paths = ['/', '/customers', `/customers/${id}`, '/customers/new', '/customers/import', '/growth', '/growth/segments', '/growth/care', '/growth/loyalty', '/growth/reports', '/businesses', '/growth/feedback', '/campaigns', '/campaigns/new', '/campaigns/outbox', '/qr', '/settings', '/settings/business', '/settings/services', '/settings/messaging', '/settings/sync', '/settings/privacy', '/settings/team', '/settings/security', '/settings/modules', '/settings/plan', '/settings/lab', '/settings/lab?show=inbox', '/settings/lab?show=channels', '/settings/lab?show=brand', '/settings/audit', '/settings/account', '/confirm-signup/x', '/forgot-password', '/reset-password/x', '/verify-email/x', '/lost-code', '/recover/x', '/mailbox', url]
+  await api(page, 'PUT', '/loyalty/program', { active: true, pointsPerVisit: 10, referralPoints: 0 })
+  const { cardUrl } = await api<{ cardUrl: string }>(page, 'GET', `/loyalty/customers/${id}`)
+  const bookingUrl = `/b/${cardUrl.split('/').at(-1)}`
+  await api(page, 'POST', '/public/booking', { token: bookingUrl.split('/').at(-1), day: new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10), part: 'afternoon', serviceId: haircut, note: 'A note that is quite long, to see how it wraps' })
+  const paths = ['/', '/customers', '/customers/requests', bookingUrl, `/customers/${id}`, '/customers/new', '/customers/import', '/growth', '/growth/segments', '/growth/care', '/growth/loyalty', '/growth/reports', '/businesses', '/growth/feedback', '/campaigns', '/campaigns/new', '/campaigns/outbox', '/qr', '/settings', '/settings/business', '/settings/services', '/settings/messaging', '/settings/sync', '/settings/privacy', '/settings/team', '/settings/security', '/settings/modules', '/settings/plan', '/settings/lab', '/settings/lab?show=inbox', '/settings/lab?show=channels', '/settings/lab?show=brand', '/settings/audit', '/settings/account', '/confirm-signup/x', '/forgot-password', '/reset-password/x', '/verify-email/x', '/lost-code', '/recover/x', '/mailbox', url]
   await api(page, 'POST', '/auth/language', { language })
   await page.goto('/')
   await page.evaluate((l) => localStorage.setItem('revinzo.language', l), language)

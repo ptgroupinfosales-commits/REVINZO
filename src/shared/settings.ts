@@ -55,6 +55,8 @@ export const settingsSchema = z.object({
       address: z.string().trim().max(300).default(''),
       website: httpUrl.default(''),
       bookingUrl: httpUrl.default(''),
+      /** Without a booking page, links in messages lead to a form where the customer asks for a day. */
+      bookingRequests: z.boolean().default(true),
       /** Where customers can leave a public review. */
       reviewUrl: httpUrl.default(''),
     })

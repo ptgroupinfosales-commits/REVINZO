@@ -273,6 +273,31 @@ auth.post('/password', requireUser, async (c) => {
   return c.json({ ok: true })
 })
 
+/** The person goes; what they did in a business stays there without a name. A business is never left without an owner. */
+auth.post('/account/delete', requireUser, async (c) => {
+  const body = await readBody(c, reauthSchema)
+  const user = c.get('user')
+  await rateLimit(c, 'password', user.id, 10, 900)
+  await reauthenticate(c.env, user.id, body)
+  // Their rights are taken away with the script first, so that nobody ends up without an administrator by accident.
+  if (user.isPlatformAdmin) throw new ApiError(409, 'account_is_admin')
+  const alone = `EXISTS (SELECT 1 FROM memberships m WHERE m.user_id = ?1 AND m.role = 'owner'
+    AND NOT EXISTS (SELECT 1 FROM memberships o WHERE o.tenant_id = m.tenant_id AND o.role = 'owner' AND o.user_id <> ?1))`
+  const { results: places } = await c.env.DB.prepare('SELECT tenant_id FROM memberships WHERE user_id = ?').bind(user.id).all<{ tenant_id: string }>()
+  const [removed] = await c.env.DB.batch([
+    c.env.DB.prepare(`DELETE FROM users WHERE id = ?1 AND is_platform_admin = 0 AND NOT ${alone} RETURNING id`).bind(user.id),
+    c.env.DB.prepare('DELETE FROM mock_emails WHERE recipient = ?1 AND NOT EXISTS (SELECT 1 FROM users WHERE id = ?2)').bind(user.email, user.id),
+  ])
+  if (removed!.results.length === 0) throw new ApiError(409, 'account_last_owner')
+  await c.env.DB.batch([
+    auditStatement(c.env.DB, { tenantId: null, actorId: user.id, action: 'user.deleted' }),
+    ...places.map((p) => auditStatement(c.env.DB, { tenantId: p.tenant_id, actorId: user.id, action: 'team.left', targetType: 'user', targetId: user.id })),
+  ])
+  inBackground(c, () => sendSystemEmail(c.env, { kind: 'account_deleted', to: user.email, language: user.language, vars: { link: `${c.env.PUBLIC_ORIGIN}/signup` } }))
+  await endSession(c)
+  return c.json({ ok: true })
+})
+
 // --- Forgotten password ---
 
 auth.post('/password/forgot', async (c) => {

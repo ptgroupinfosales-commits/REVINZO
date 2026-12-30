@@ -19,7 +19,7 @@ independent party. No certification or legal compliance is claimed. **Get an ind
 | Lost second step | Password, mailbox and 3 days of waiting; signing in with a code cancels it. Not available to platform administrators |
 | Unconfirmed address | Cannot do what only an owner may do: export, delete, approve, manage the team |
 | Consent | Offers by email need confirmation from the mailbox (setting, on by default). After an opt-out this is always required, and the team cannot bypass it. SMS and WhatsApp can only be switched on again through a link delivered to that number |
-| Sensitive changes | Two-step settings, deleting a business and giving someone access to a reseller ask for the password again, and for a code when two-step is on |
+| Sensitive changes | Two-step settings, deleting a business or your own account, and giving someone access to a reseller ask for the password again, and for a code when two-step is on |
 | CSRF | Origin check and a token on every signed-in write |
 | XSS | React escaping, no raw HTML, only http(s) links, strict Content-Security-Policy without inline code |
 | SQL injection | Bound values everywhere; only constants of our own are interpolated |
@@ -28,6 +28,7 @@ independent party. No certification or legal compliance is claimed. **Get an ind
 | Email | Simulated by default. Real delivery needs a complete Brevo setup and `EMAIL_LIVE` set to exactly `true`; outside production it only reaches listed addresses. No simulated mailbox in production |
 | TEST | Closed without the access code, public pages included; not listed by search engines |
 | Public links | Signed unsubscribe and feedback links; reading a link never changes anything; check-ins need confirmation |
+| Own account | Everyone can delete it, except the only owner of a business and platform administrators. Checked inside the statement, so two owners cannot leave at the same moment |
 | Privacy | Export and deletion per customer, optional automatic deletion, raw import data removed after 30 days |
 | Logs | One redacting logger; automatic request logs switched off |
 | Emergency stop | Per business and for the platform; checked in the same statement that releases a message |
@@ -48,6 +49,7 @@ secrets found in the repository history.
 | A changed `APP_SECRET` makes stored two-step secrets unreadable | Low | Open: recovery codes keep working; set two-step up again |
 | Two profiles of one person could hold a consent and an opt-out at once | Low | Fixed: merging keeps the opt-out |
 | Loyalty card links do not expire | Low | Accepted: the page shows a first name, points and rewards, and nothing can be spent there. A manager can replace the link, which ends all earlier ones |
+| Links to ask for a visit do not expire | Low | Accepted: the page shows no name, only the open wish. At most 10 requests per customer a day, one open at a time |
 | Unsubscribe and feedback links do not expire | Low | Accepted: an opt-out must keep working. The page shows only the channel choices |
 
 ## Review of V1.1

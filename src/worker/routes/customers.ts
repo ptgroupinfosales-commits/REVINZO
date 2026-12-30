@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import { toCsv } from '../../shared/domain/csv'
 import { searchMatcher } from '../../shared/domain/search'
 import type { CustomerSnapshot } from '../../shared/domain/segments'
-import { appointmentSchema, consentChangeSchema, customerSchema, importCommitSchema, importPreviewSchema, mergeSchema } from '../../shared/schemas'
+import { appointmentSchema, consentChangeSchema, customerSchema, importCommitSchema, importPreviewSchema, mergeSchema, planRequestSchema } from '../../shared/schemas'
 import type { AppContext } from '../env'
 import { auditStatement } from '../lib/audit'
 import { allow } from '../lib/auth'
@@ -171,6 +171,50 @@ customers.post('/imports/:id/commit', allow('customers.import'), async (c) => {
 customers.post('/imports/:id/rollback', allow('customers.import'), async (c) =>
   c.json(await rollbackImport(c.env, c.get('tenant'), c.get('user').id, c.req.param('id'))),
 )
+
+// --- Requests for a visit ---
+
+customers.get('/requests', allow('customers.read'), async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT r.id, r.customer_id AS customerId, trim(u.first_name || ' ' || u.last_name) AS customerName, u.phone, u.email, r.service_id AS serviceId, s.name AS serviceName, r.day, r.part, r.note, r.created_at AS createdAt
+     FROM booking_requests r JOIN customers u ON u.tenant_id = r.tenant_id AND u.id = r.customer_id LEFT JOIN services s ON s.tenant_id = r.tenant_id AND s.id = r.service_id
+     WHERE r.tenant_id = ? AND r.status = 'open' ORDER BY r.day, r.created_at LIMIT 200`,
+  )
+    .bind(c.get('tenant').id)
+    .all()
+  return c.json({ requests: results })
+})
+
+/** Closing the request and adding the visit happen together, so two people cannot plan the same one twice. */
+customers.post('/requests/:id/plan', allow('visits.write'), async (c) => {
+  const a = await readBody(c, planRequestSchema)
+  const t = c.get('tenant').id
+  const requestId = c.req.param('id')
+  await assertInTenant(c.env, t, 'services', a.serviceId)
+  await assertInTenant(c.env, t, 'staff_members', a.staffId)
+  const at = new Date().toISOString()
+  if (a.startAt <= at) throw new ApiError(422, 'validation_failed', [{ path: 'startAt', code: 'must_be_future' }])
+  const id = newId()
+  const [added] = await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT INTO appointments (id, tenant_id, customer_id, service_id, staff_id, start_at, status, source, created_at, updated_at)
+       SELECT ?1, tenant_id, customer_id, ?4, ?5, ?6, 'booked', 'manual', ?7, ?7 FROM booking_requests WHERE tenant_id = ?2 AND id = ?3 AND status = 'open' RETURNING id`,
+    ).bind(id, t, requestId, a.serviceId, a.staffId, a.startAt, at),
+    c.env.DB.prepare(`UPDATE booking_requests SET status = 'planned', closed_at = ? WHERE tenant_id = ? AND id = ? AND status = 'open'`).bind(at, t, requestId),
+  ])
+  if (added!.results.length === 0) throw new ApiError(409, 'request_closed')
+  await auditStatement(c.env.DB, { tenantId: t, actorId: c.get('user').id, action: 'booking.planned', targetType: 'appointment', targetId: id }).run()
+  return c.json({ id }, 201)
+})
+
+customers.post('/requests/:id/decline', allow('visits.write'), async (c) => {
+  const t = c.get('tenant').id
+  const id = c.req.param('id')
+  const r = await c.env.DB.prepare(`UPDATE booking_requests SET status = 'declined', closed_at = ? WHERE tenant_id = ? AND id = ? AND status = 'open'`).bind(new Date().toISOString(), t, id).run()
+  if (r.meta.changes === 0) throw new ApiError(409, 'request_closed')
+  await auditStatement(c.env.DB, { tenantId: t, actorId: c.get('user').id, action: 'booking.declined', targetType: 'booking_request', targetId: id }).run()
+  return c.json({ ok: true })
+})
 
 // --- One customer ---
 

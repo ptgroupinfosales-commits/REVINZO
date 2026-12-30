@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import { app } from '../../src/worker/app'
+import { requestUrl } from '../../src/worker/services/booking-requests'
 import { content, createBusiness, createCustomer, daysFromNow, rules, serviceId, signUp, Client, unique, updateSettings } from './helpers'
 
 /** A business with one of everything, and the ids of it all. */
@@ -29,8 +30,15 @@ async function complete() {
   const visit = await row(`SELECT id FROM appointments WHERE tenant_id = ? AND status = 'completed'`)
   const at = new Date().toISOString()
   await env.DB.prepare('INSERT INTO feedback (id, tenant_id, customer_id, appointment_id, rating, comment, created_at) VALUES (?1, ?2, ?3, ?4, 2, ?5, ?6)').bind(`f${b.id}`, b.id, customer, visit, 'x', at).run()
+  const wish = async (who: string) => {
+    const token = (await requestUrl(env, b.id, who)).split('/b/')[1]!
+    await new Client().ok('POST', '/public/booking', { token, day: daysFromNow(3).slice(0, 10), part: 'any', serviceId: service, note: 'x' })
+    return row(`SELECT id FROM booking_requests WHERE tenant_id = ? AND customer_id = '${who}'`)
+  }
+  const request = await wish(customer)
+  const second = await wish(other)
   const user = (await env.DB.prepare('SELECT user_id AS id FROM memberships WHERE tenant_id = ?').bind(b.id).first<string>('id'))!
-  return { b, email, code, ids: { customer, other, service, staff, appointment, campaign, template, segment, care: care[0].id as string, reward, list, invitation, checkin, feedback: `f${b.id}`, user } }
+  return { b, email, code, ids: { customer, other, service, staff, appointment, campaign, template, segment, care: care[0].id as string, reward, list, invitation, checkin, feedback: `f${b.id}`, user, request, second } }
 }
 type Complete = Awaited<ReturnType<typeof complete>>
 
@@ -74,6 +82,8 @@ const requests = ({ ids: i, email }: Complete): [method: string, path: string, b
   ['POST', `/qr/checkins/${i.checkin}/dismiss`, {}],
   ['PUT', `/business/team/${i.user}`, { role: 'owner' }],
   ['POST', `/customers/${i.customer}/merge`, { otherId: i.other }],
+  ['POST', `/customers/requests/${i.request}/plan`, { serviceId: i.service, staffId: i.staff, startAt: daysFromNow(4) }],
+  ['POST', `/customers/requests/${i.second}/decline`, {}],
   ['DELETE', `/growth/segments/${i.segment}`],
   ['DELETE', `/campaigns/templates/${i.template}`],
   ['DELETE', `/care/rules/${i.care}`],
@@ -81,7 +91,7 @@ const requests = ({ ids: i, email }: Complete): [method: string, path: string, b
   ['DELETE', `/business/team/${i.user}`],
   ['DELETE', `/customers/${i.other}`],
 ]
-const pages = ({ ids: i }: Complete) => ['/growth/overview', '/growth/recommendations', '/growth/segments', '/customers', '/customers?q=a', '/customers?status=due', '/customers?tag=a', `/customers/${i.customer}`, `/customers/${i.customer}/export`, '/customers/export.csv', '/customers/duplicates', '/customers/imports', `/customers/imports/${i.list}`, '/campaigns', `/campaigns/${i.campaign}`, '/campaigns/outbox', '/campaigns/templates', '/care/rules', `/care/rules/${i.care}/preview`, '/care/feedback', `/care/feedback/${i.feedback}/answer`, '/business/settings', '/business/catalog', '/business/team', '/business/audit', '/business/security', '/business/suppressions', '/business/plan', '/business/modules', '/business/privacy/preview', '/loyalty', `/loyalty/customers/${i.customer}`, '/qr', '/qr/checkins', '/reports', '/sync', '/lab', '/auth/me', '/auth/businesses']
+const pages = ({ ids: i }: Complete) => ['/growth/overview', '/growth/recommendations', '/growth/segments', '/customers', '/customers?q=a', '/customers?status=due', '/customers?tag=a', `/customers/${i.customer}`, `/customers/${i.customer}/export`, '/customers/export.csv', '/customers/duplicates', '/customers/requests', '/customers/imports', `/customers/imports/${i.list}`, '/campaigns', `/campaigns/${i.campaign}`, '/campaigns/outbox', '/campaigns/templates', '/care/rules', `/care/rules/${i.care}/preview`, '/care/feedback', `/care/feedback/${i.feedback}/answer`, '/business/settings', '/business/catalog', '/business/team', '/business/audit', '/business/security', '/business/suppressions', '/business/plan', '/business/modules', '/business/privacy/preview', '/loyalty', `/loyalty/customers/${i.customer}`, '/qr', '/qr/checkins', '/reports', '/sync', '/lab', '/auth/me', '/auth/businesses']
 
 const HOSTILE: unknown[] = [null, '', ' ', 'x'.repeat(5000), '\u0000', 'a\u0000b', '\ud800', '😀'.repeat(30), '%_\\\'";--', '=1+1', -1, 0, 1.5, 1e308, 2 ** 53, true, [], {}, ['\u0000'], '2026-02-30T00:00:00Z', '0000-01-01T00:00:00Z', '9999-12-31T23:59:59Z', '+275760-09-13T00:00:00.000Z', '__proto__', '{{first_name}}']
 /** Every place in the body, one after the other, gets the value. */
@@ -111,7 +121,7 @@ describe('strange input', () => {
     for (const page of pages(all)) await send('GET', page)
     await send('POST', '/campaigns/process', {})
     for (const v of ['%00', '%ed%a0%80', '%', "'", 'x'.repeat(3000), '-1', 'NaN', '1e9', '%F0%9F%98%80'.repeat(12)]) {
-      for (const p of ['/customers?q=', '/customers?page=', '/customers?status=', '/customers?tag=', '/customers/', '/campaigns/', '/customers/imports/', '/public/qr/', '/public/card/', '/public/feedback/', '/public/preferences/', '/public/consent/', '/loyalty/customers/', '/sync/runs/']) await send('GET', p + v)
+      for (const p of ['/customers?q=', '/customers?page=', '/customers?status=', '/customers?tag=', '/customers/', '/campaigns/', '/customers/imports/', '/public/qr/', '/public/card/', '/public/feedback/', '/public/preferences/', '/public/consent/', '/public/booking/', '/loyalty/customers/', '/sync/runs/']) await send('GET', p + v)
     }
     expect(broken).toEqual([])
   }, 60_000)

@@ -1,9 +1,10 @@
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import { addressHash } from '../../src/worker/services/consent'
+import { requestUrl } from '../../src/worker/services/booking-requests'
 import { cleanUp, runScheduledJobs } from '../../src/worker/jobs'
 import { MockMessageProvider } from '../../src/worker/providers/mock-message-provider'
-import { approvedCampaign, createBusiness, createCustomer, DAY, daysFromNow, expectCode, grant, run, unique, updateSettings, type Business } from './helpers'
+import { approvedCampaign, Client, createBusiness, createCustomer, DAY, daysFromNow, expectCode, grant, run, unique, updateSettings, type Business } from './helpers'
 
 const find = async (b: Business, q: string) => (await b.owner.ok('GET', `/customers?q=${encodeURIComponent(q)}`)).customers.map((c: { firstName: string }) => c.firstName)
 const importCsv = async (b: Business, csv: string, kind = 'customers') => {
@@ -230,6 +231,8 @@ describe('personal data', () => {
     await grant(b, id)
     await approvedCampaign(b)
     await run(b)
+    await new Client().ok('POST', '/public/booking', { token: (await requestUrl(env, b.id, id)).split('/b/')[1], day: daysFromNow(3).slice(0, 10), part: 'any', note: 'Zebedee here' })
+    expect((await b.owner.ok('GET', `/customers/${id}/export`)).bookingRequests).toMatchObject([{ note: 'Zebedee here', status: 'open' }])
     await b.owner.ok('DELETE', `/customers/${id}`)
     expectCode(await b.owner.get(`/customers/${id}`), 404, 'not_found')
 

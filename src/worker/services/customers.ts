@@ -150,7 +150,7 @@ export async function eraseCustomer(
       `UPDATE appointments SET customer_id = NULL, external_source = NULL, external_id = NULL WHERE tenant_id = ? AND customer_id = ?`,
     ).bind(tenant.id, id),
     env.DB.prepare('DELETE FROM mock_emails WHERE recipient = ?').bind(c.email),
-    // Tags, consents, consent requests, messages, deliveries, feedback and campaign membership go with the row (ON DELETE CASCADE).
+    // Tags, consents, consent requests, messages, deliveries, feedback, requests for a visit and campaign membership go with the row (ON DELETE CASCADE).
     env.DB.prepare('DELETE FROM customers WHERE tenant_id = ? AND id = ?').bind(tenant.id, id),
     auditStatement(env.DB, {
       tenantId: tenant.id,
@@ -169,7 +169,7 @@ export async function eraseCustomer(
 export async function exportCustomer(env: Env, tenantId: string, id: string): Promise<Record<string, unknown>> {
   const customer = await getCustomer(env, tenantId, id)
   const q = (sql: string) => env.DB.prepare(sql).bind(tenantId, id)
-  const [tags, appointments, consents, consentEvents, messages, feedback, checkins, campaigns, consentRequests, loyalty, referrals] = await env.DB.batch([
+  const [tags, appointments, consents, consentEvents, messages, feedback, checkins, campaigns, consentRequests, loyalty, bookingRequests, referrals] = await env.DB.batch([
     q('SELECT tag FROM customer_tags WHERE tenant_id = ? AND customer_id = ?'),
     q(`SELECT a.start_at, a.status, a.source, s.name AS service, m.name AS staff FROM appointments a
        LEFT JOIN services s ON s.tenant_id = a.tenant_id AND s.id = a.service_id
@@ -184,6 +184,8 @@ export async function exportCustomer(env: Env, tenantId: string, id: string): Pr
        WHERE r.tenant_id = ? AND r.customer_id = ?`),
     q('SELECT source, evidence, created_at, expires_at FROM consent_requests WHERE tenant_id = ? AND customer_id = ?'),
     q('SELECT COALESCE(variant, kind) AS kind, points, note, created_at FROM loyalty_entries WHERE tenant_id = ? AND customer_id = ? ORDER BY created_at'),
+    q(`SELECT r.day, r.part, r.note, r.status, s.name AS service, r.created_at FROM booking_requests r LEFT JOIN services s ON s.tenant_id = r.tenant_id AND s.id = r.service_id
+       WHERE r.tenant_id = ? AND r.customer_id = ? ORDER BY r.created_at`),
     // Other people stay out of it: only that and when.
     q(`SELECT CASE WHEN customer_id = ?2 THEN 'was_invited' ELSE 'invited_someone' END AS role, created_at FROM referrals WHERE tenant_id = ?1 AND ?2 IN (customer_id, referrer_id)`),
   ])
@@ -201,6 +203,7 @@ export async function exportCustomer(env: Env, tenantId: string, id: string): Pr
     consentRequests: consentRequests!.results,
     loyalty: loyalty!.results,
     referrals: referrals!.results,
+    bookingRequests: bookingRequests!.results,
   }
 }
 

@@ -87,7 +87,10 @@ export function CustomersPage() {
                 <p className="hint" role="status">
                   {t('customers.count', { n: d.total })}
                 </p>
-                <Link to="/customers/duplicates">{t('customers.duplicates')}</Link>
+                <span className="actions">
+                  <Link to="/customers/requests">{t('requests.title')}</Link>
+                  <Link to="/customers/duplicates">{t('customers.duplicates')}</Link>
+                </span>
               </div>
               <ul className="list">
                 {d.customers.map((c) => (

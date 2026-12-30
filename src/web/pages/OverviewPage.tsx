@@ -32,6 +32,9 @@ function StaffOverview() {
           <ButtonLink to="/customers/new" variant="secondary">
             {t('customers.add')}
           </ButtonLink>
+          <ButtonLink to="/customers/requests" variant="secondary">
+            {t('requests.title')}
+          </ButtonLink>
           <ButtonLink to="/qr" variant="secondary">
             {t('qr.checkins')}
           </ButtonLink>
@@ -112,6 +115,7 @@ function GrowthOverview() {
       <Load {...overview}>
         {(o) => {
           const actions = [
+            o.todo.bookingRequests > 0 && { key: 'requests', text: t('todo.requests', { n: o.todo.bookingRequests }), to: '/customers/requests', cta: t('todo.view') },
             o.due > 0 && { key: 'due', text: t('todo.due', { n: o.due }), to: '/growth', cta: t('todo.view') },
             o.inactive > 0 && { key: 'inactive', text: t('todo.inactive', { n: o.inactive }), to: '/growth?show=inactive', cta: t('todo.view') },
             o.todo.pendingCheckins > 0 && { key: 'checkins', text: t('todo.checkins', { n: o.todo.pendingCheckins }), to: '/qr', cta: t('todo.confirm') },

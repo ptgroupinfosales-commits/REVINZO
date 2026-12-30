@@ -105,7 +105,7 @@ test('staff cannot reach growth, campaigns, exports or settings', async ({ page,
   await page.goto('/settings/team')
   const staffEmail = `staff-${unique()}@example.com`
   await page.getByLabel('Email').fill(staffEmail)
-  await page.getByRole('button', { name: 'Create invitation link' }).click()
+  await page.getByRole('button', { name: 'Send invitation' }).click()
   const link = await page.getByLabel('Invitation link').inputValue()
 
   const context = await browser.newContext({ locale: 'en-GB' })
@@ -143,7 +143,7 @@ test('the interface works in all four languages and remembers the choice', async
   await page.goto('/settings/account')
   for (const [code, heading] of [['vi', 'Tài khoản của tôi'], ['nl', 'Mijn account'], ['sk', 'Môj účet']] as const) {
     await page.locator('select:visible').first().selectOption(code)
-    await expect(page.getByRole('heading', { name: heading })).toBeVisible()
+    await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible()
     await expect(page.locator('html')).toHaveAttribute('lang', code)
   }
   await page.getByRole('main').getByRole('button', { name: 'Odhlásiť sa' }).click()

@@ -65,7 +65,7 @@ export async function sendSystemEmail(env: Env, m: SystemEmailRequest): Promise<
     if (!transport) return report(m.kind, 'email_not_configured')
     if (!recipientAllowed(env, transport, m.to)) return report(m.kind, 'recipient_not_allowed')
     // Warnings to the owner of an account always go out. Otherwise someone could use up the limit first and stay unnoticed.
-    const warning = m.kind === 'password_changed' || m.kind === 'two_step_off'
+    const warning = m.kind === 'password_changed' || m.kind === 'two_step_off' || m.kind === 'account_deleted'
     if (stream === 'account' && !warning && (await hit(env, 'email-address', m.to, HOUR)).count > 6) return report(m.kind, 'address_limit')
     if ((await hit(env, `email-day-${stream}`, 'all', DAY)).count > limitsOf(env).emailsPerDay[stream] && !warning) return report(m.kind, 'daily_limit')
     const email = { kind: m.kind, to: m.to, idempotencyKey: newId(), ...renderSystemEmail(env.PUBLIC_ORIGIN, m.kind, m.language, m.vars ?? {}) }

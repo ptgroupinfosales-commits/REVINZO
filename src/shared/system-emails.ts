@@ -9,6 +9,8 @@ export const SYSTEM_EMAIL_KINDS = [
   'password_changed',
   'two_step_off',
   'recovery_started',
+  'team_invite',
+  'account_deleted',
   'consent_confirm',
 ] as const
 export type SystemEmailKind = (typeof SYSTEM_EMAIL_KINDS)[number]
@@ -55,6 +57,18 @@ export const SYSTEM_EMAILS: Record<SystemEmailKind, Record<Language, { subject: 
     nl: { subject: 'Verzoek om inloggen in twee stappen uit te zetten', body: 'Hallo,\n\nIemand die je wachtwoord kent, heeft gevraagd om inloggen in twee stappen uit te zetten voor je REVINZO-account.\n\nWas jij dit? Deze link werkt vanaf {date}, 7 dagen lang:\n{link}\n\nWas jij dit niet? Log in met je code. Dan vervalt het verzoek. Wijzig daarna je wachtwoord.' },
     vi: { subject: 'Yêu cầu tắt đăng nhập hai bước', body: 'Xin chào,\n\nMột người biết mật khẩu của bạn đã yêu cầu tắt đăng nhập hai bước cho tài khoản REVINZO của bạn.\n\nLà bạn? Liên kết này dùng được từ {date}, trong 7 ngày:\n{link}\n\nKhông phải bạn? Hãy đăng nhập bằng mã của bạn. Yêu cầu sẽ bị hủy. Sau đó hãy đổi mật khẩu.' },
     sk: { subject: 'Žiadosť o vypnutie dvojstupňového prihlásenia', body: 'Dobrý deň,\n\nniekto, kto pozná vaše heslo, požiadal o vypnutie dvojstupňového prihlásenia pre váš účet REVINZO.\n\nBoli ste to vy? Tento odkaz funguje od {date}, počas 7 dní:\n{link}\n\nNeboli ste to vy? Prihláste sa svojím kódom. Tým sa žiadosť zruší. Potom si zmeňte heslo.' },
+  },
+  team_invite: {
+    en: { subject: 'Join {business} on REVINZO', body: 'Hello,\n\n{business} invited you to work together in REVINZO. Open this link to accept:\n{link}\n\nThe link works for 7 days. If you do not know this business, ignore this email.' },
+    nl: { subject: 'Werk mee met {business} in REVINZO', body: 'Hallo,\n\n{business} heeft je uitgenodigd om samen te werken in REVINZO. Open deze link om de uitnodiging aan te nemen:\n{link}\n\nDe link werkt 7 dagen. Ken je dit bedrijf niet? Negeer dan deze e-mail.' },
+    vi: { subject: 'Tham gia {business} trên REVINZO', body: 'Xin chào,\n\n{business} mời bạn cùng làm việc trên REVINZO. Hãy mở liên kết này để chấp nhận:\n{link}\n\nLiên kết có hiệu lực trong 7 ngày. Nếu bạn không biết doanh nghiệp này, hãy bỏ qua email này.' },
+    sk: { subject: 'Pridajte sa k {business} v REVINZO', body: 'Dobrý deň,\n\n{business} vás pozýva na spoluprácu v REVINZO. Pozvánku prijmete otvorením tohto odkazu:\n{link}\n\nOdkaz platí 7 dní. Ak túto firmu nepoznáte, tento e-mail ignorujte.' },
+  },
+  account_deleted: {
+    en: { subject: 'Your REVINZO account was deleted', body: 'Hello,\n\nYour REVINZO account was just deleted, as you asked in the app. This cannot be undone.\n\nYou can create a new account at any time:\n{link}' },
+    nl: { subject: 'Je REVINZO-account is verwijderd', body: 'Hallo,\n\nJe REVINZO-account is zojuist verwijderd, zoals je in de app hebt gevraagd. Dit kan niet ongedaan worden gemaakt.\n\nJe kunt altijd een nieuw account maken:\n{link}' },
+    vi: { subject: 'Tài khoản REVINZO của bạn đã được xóa', body: 'Xin chào,\n\nTài khoản REVINZO của bạn vừa được xóa theo yêu cầu trong ứng dụng. Không thể hoàn tác.\n\nBạn có thể tạo tài khoản mới bất cứ lúc nào:\n{link}' },
+    sk: { subject: 'Váš účet REVINZO bol odstránený', body: 'Dobrý deň,\n\nváš účet REVINZO bol práve odstránený, ako ste požiadali v aplikácii. Nedá sa to vrátiť.\n\nNový účet si môžete vytvoriť kedykoľvek:\n{link}' },
   },
   consent_confirm: {
     en: { subject: 'Do you want offers from {business}?', body: 'Hello,\n\n{business} noted that you want to receive offers and reminders by email. Open this link to confirm:\n{link}\n\nThe link works for 7 days. If you do not want this, do nothing. You will not receive offers.' },

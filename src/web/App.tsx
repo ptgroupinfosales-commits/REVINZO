@@ -31,6 +31,8 @@ const OverviewPage = lazy(() => import('./pages/OverviewPage').then((m) => ({ de
 const FeedbackPage = lazy(() => import('./pages/PublicPages').then((m) => ({ default: m.FeedbackPage })))
 const ConsentPage = lazy(() => import('./pages/PublicPages').then((m) => ({ default: m.ConsentPage })))
 const PreferencesPage = lazy(() => import('./pages/PublicPages').then((m) => ({ default: m.PreferencesPage })))
+const BookingRequestPage = lazy(() => import('./pages/PublicPages').then((m) => ({ default: m.BookingRequestPage })))
+const RequestsPage = lazy(() => import('./pages/RequestsPage').then((m) => ({ default: m.RequestsPage })))
 const QrLandingPage = lazy(() => import('./pages/PublicPages').then((m) => ({ default: m.QrLandingPage })))
 const CampaignsPage = lazy(() => import('./pages/CampaignPages').then((m) => ({ default: m.CampaignsPage })))
 const NewCampaignPage = lazy(() => import('./pages/CampaignPages').then((m) => ({ default: m.NewCampaignPage })))
@@ -142,6 +144,7 @@ const router = createBrowserRouter([
           { path: '/u/:token', element: <PreferencesPage /> },
           { path: '/f/:token', element: <FeedbackPage /> },
           { path: '/p/:token', element: <CardPage /> },
+          { path: '/b/:token', element: <BookingRequestPage /> },
           { path: '/c/:token', element: <ConsentPage /> },
           { path: '/invite/:token', element: <InvitePage /> },
           { path: '/confirm-signup/:token', element: <ConfirmSignupPage /> },
@@ -172,6 +175,7 @@ const router = createBrowserRouter([
               { path: '/', element: <OverviewPage /> },
               { path: '/onboarding', element: <OnboardingPage /> },
               { path: '/customers', element: <CustomersPage /> },
+              { path: '/customers/requests', element: <RequestsPage /> },
               { path: '/customers/new', element: <NewCustomerPage /> },
               { path: '/customers/duplicates', element: <DuplicatesPage /> },
               { path: '/customers/import', element: <ImportPage /> },

@@ -93,7 +93,7 @@ export interface Overview {
   noVisits: number
   setup: { visits: boolean; consent: boolean; care: boolean; campaign: boolean; loyalty: boolean; booking: boolean; security: boolean }
   weeks: { from: string; to: string; visits: number }[]
-  todo: { pendingCheckins: number; unresolvedBookings: number; openComplaints: number }
+  todo: { pendingCheckins: number; unresolvedBookings: number; openComplaints: number; bookingRequests: number }
 }
 export interface Recommendations {
   freshness: Freshness

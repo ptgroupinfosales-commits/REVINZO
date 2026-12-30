@@ -6,6 +6,7 @@ import { MODULE_KEYS, moduleInfo } from '../../shared/modules'
 import { CATALOG_PLANS, PERIODS } from '../../shared/plans'
 import { businessSchema, inviteSchema, reauthSchema, resellerCode, serviceSchema, staffSchema } from '../../shared/schemas'
 import { settingsSchema } from '../../shared/settings'
+import { emailTransport, sendSystemEmail } from '../email/system-email'
 import type { AppContext } from '../env'
 import { auditStatement } from '../lib/audit'
 import { allow } from '../lib/auth'
@@ -129,7 +130,7 @@ business.get('/team', allow('team.manage'), async (c) => {
   return c.json({ members: members!.results, invitations: invitations!.results })
 })
 
-/** There is no email provider yet, so the owner receives the link once and passes it on. */
+/** The owner also receives the link once, because the email can be simulated, late or held back by a limit. */
 business.post('/team/invitations', allow('team.manage'), async (c) => {
   const body = await readBody(c, inviteSchema)
   const email = normalizeEmail(body.email)
@@ -138,6 +139,8 @@ business.post('/team/invitations', allow('team.manage'), async (c) => {
   const member = await c.env.DB.prepare('SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.tenant_id = ? AND u.email = ?').bind(t, email).first()
   if (member) throw new ApiError(409, 'already_member')
   await assertMemberLeft(c.env, t, { email })
+  // Each one can cause an email to a stranger.
+  await rateLimit(c, 'invite', c.get('user').id, 20, 86_400)
   const token = randomToken()
   const id = newId()
   const at = Date.now()
@@ -147,7 +150,11 @@ business.post('/team/invitations', allow('team.manage'), async (c) => {
       .bind(id, t, email, body.role, await sha256(token), c.get('user').id, new Date(at).toISOString(), new Date(at + 7 * DAY_MS).toISOString()),
     auditStatement(c.env.DB, { tenantId: t, actorId: c.get('user').id, action: 'team.invited', targetType: 'invitation', targetId: id, metadata: { role: body.role } }),
   ])
-  return c.json({ id, url: `${c.env.PUBLIC_ORIGIN}/invite/${token}` }, 201)
+  const url = `${c.env.PUBLIC_ORIGIN}/invite/${token}`
+  const tenant = c.get('tenant')
+  const mode = emailTransport(c.env)?.mode
+  const sent = mode !== undefined && (await sendSystemEmail(c.env, { kind: 'team_invite', to: email, language: tenant.defaultLanguage, vars: { link: url, business: tenant.name } }))
+  return c.json({ id, url, email: !sent ? 'none' : mode === 'live' ? 'sent' : 'simulated' }, 201)
 })
 
 business.delete('/team/invitations/:id', allow('team.manage'), async (c) => {

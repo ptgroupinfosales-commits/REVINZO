@@ -12,6 +12,7 @@ import { newId } from '../lib/crypto'
 import { ApiError, notFound } from '../lib/errors'
 import { countMessages, limitsOf, messagesLeftToday } from '../lib/limits'
 import { readBody } from '../lib/util'
+import { takesRequests } from '../services/booking-requests'
 import { messageProvider } from '../providers/registry'
 import { buildAudience, freezeAudience, segmentValues } from '../services/audience'
 import { planCare } from '../services/care'
@@ -95,14 +96,14 @@ campaigns.post('/preview', allow('campaigns.write'), async (c) => {
   const freshness = await loadFreshness(c.env, t, now)
   const qrCode = await c.env.DB.prepare('SELECT code FROM qr_pages WHERE tenant_id = ?').bind(t.id).first<string>('code')
   const sample = audience.sample[0] ?? { id: 'preview', firstName: 'Anna', language: t.defaultLanguage }
-  const message = await renderMessage(c.env, t, b.content, sample, b.channel, 'marketing', { qrCode })
+  const message = await renderMessage(c.env, t, b.content, sample, b.channel, 'marketing', { qrCode, takesRequests: takesRequests(t, c.get('modules')) })
   return c.json({
     matched: audience.matched,
     eligible: audience.eligible,
     excluded: audience.excluded,
     recipients: audience.sample.map((s) => ({ id: s.id, name: `${s.firstName} ${s.lastName}`.trim(), status: s.retention.status })),
     // The working unsubscribe link of a real customer must not leak into a preview.
-    message: { language: message.language, subject: message.subject, body: message.body.replace(/\/([up])\/\S+/g, '/$1/…') },
+    message: { language: message.language, subject: message.subject, body: message.body.replace(/\/([upb])\/\S+/g, '/$1/…') },
     stale: needsFreshData(b.rules) && !isActionable(freshness),
     freshness,
   })

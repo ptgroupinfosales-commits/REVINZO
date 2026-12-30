@@ -8,7 +8,7 @@ under Settings → Upcoming features, except in production.
 | --- | --- | --- | --- | --- | --- |
 | 1 | Customer CRM | Available | Profiles, visits, tags, segments, merging duplicates, import, export | – | – |
 | 2 | Growth Manager | Available | Recommendations, segments with examples, campaigns, results, comparison group | – | 1 |
-| 3 | Smart Rebook | Partial | Rebooking reminder | Booking a time from the message | 2, 7 |
+| 3 | Smart Rebook | Partial | Rebooking reminder; the customer asks for a day from the message or the loyalty card, the team plans the visit | Choosing a free time directly | 2, 7 |
 | 4 | Smart Fill | Simulation | – | Offers for empty times | 19 live, 2 |
 | 5 | Smart Recovery | Simulation | – | Abandoned booking follow-up | 19 live, 17 |
 | 6 | Smart Confirm | Simulation | – | Confirmations and replies | 19 live, 14 |

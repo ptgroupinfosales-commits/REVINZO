@@ -51,6 +51,8 @@ export async function mergeCustomers(env: Env, tenant: Tenant, keepId: string, o
     sql('UPDATE messages SET customer_id = ?2 WHERE tenant_id = ?1 AND customer_id = ?3'),
     sql('UPDATE feedback SET customer_id = ?2 WHERE tenant_id = ?1 AND customer_id = ?3'),
     sql('UPDATE checkins SET customer_id = ?2 WHERE tenant_id = ?1 AND customer_id = ?3'),
+    // At most one open request remains: the one of the profile that is kept.
+    sql('UPDATE OR IGNORE booking_requests SET customer_id = ?2 WHERE tenant_id = ?1 AND customer_id = ?3'),
     sql(
       `INSERT INTO campaign_recipients (tenant_id, campaign_id, customer_id, control) SELECT r.tenant_id, r.campaign_id, ?2, r.control FROM campaign_recipients r WHERE r.tenant_id = ?1 AND r.customer_id = ?3 ON CONFLICT DO NOTHING`,
     ),

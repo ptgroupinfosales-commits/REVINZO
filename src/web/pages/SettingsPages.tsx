@@ -6,7 +6,7 @@ import type { MessageKey } from '../../shared/i18n'
 import type { Permission } from '../../shared/permissions'
 import type { TenantSettings } from '../../shared/settings'
 import { ServiceRow, FreshnessNotice } from '../components/shared'
-import { CloseBusinessCard, SecurityCards } from '../components/security'
+import { CloseBusinessCard, ReauthDialog, SecurityCards } from '../components/security'
 import { SignOut } from '../components/Shell'
 import { Badge, Button, ButtonLink, Card, Check, Confirm, ErrorNotice, Load, Notice, PageHead, SelectField, TextArea, TextField } from '../components/ui'
 import { BusinessSecurity } from './SecurityPage'
@@ -210,6 +210,7 @@ function BusinessSettings() {
           return (
             <>
               <TextField label={t('settings.bookingUrl')} type="url" value={s.contact.bookingUrl} placeholder="https://" error={errors['contact.bookingUrl']} onChange={(e) => contact({ bookingUrl: e.target.value })} hint={t('settings.bookingUrlHint')} />
+              {!s.contact.bookingUrl && <Check label={t('settings.bookingRequests')} hint={t('settings.bookingRequestsHint')} checked={s.contact.bookingRequests} onChange={(e) => contact({ bookingRequests: e.target.checked })} />}
               <TextField label={t('settings.reviewUrl')} type="url" value={s.contact.reviewUrl} placeholder="https://" error={errors['contact.reviewUrl']} onChange={(e) => contact({ reviewUrl: e.target.value })} hint={t('settings.reviewUrlHint')} />
               <TextField label={t('field.website')} type="url" value={s.contact.website} placeholder="https://" error={errors['contact.website']} onChange={(e) => contact({ website: e.target.value })} />
               <TextField label={t('field.phone')} type="tel" value={s.contact.phone} maxLength={40} onChange={(e) => contact({ phone: e.target.value })} />
@@ -537,7 +538,7 @@ function TeamSettings() {
   const { me } = useBusiness()
   const { refresh } = useSession()
   const data = useApi<{ members: { id: string; name: string; email: string; role: Role }[]; invitations: { id: string; email: string; role: Role; expiresAt: string }[] }>('/business/team')
-  const [url, setUrl] = useState<string | null>(null)
+  const [sent, setSent] = useState<{ url: string; email: 'sent' | 'simulated' | 'none' } | null>(null)
   const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null)
   const { busy, error, run } = useAction()
   const act = (userId: string | null, fn: () => Promise<unknown>) =>
@@ -597,7 +598,7 @@ function TeamSettings() {
           const form = e.currentTarget
           const f = Object.fromEntries(new FormData(form))
           void act(null, async () => {
-            setUrl((await api.post<{ url: string }>('/business/team/invitations', f)).url)
+            setSent(await api.post<{ url: string; email: 'sent' | 'simulated' | 'none' }>('/business/team/invitations', f))
             form.reset()
           })
         }}
@@ -626,7 +627,12 @@ function TeamSettings() {
             {t('team.createLink')}
           </Button>
         </div>
-        {url && <TextField label={t('team.link')} value={url} hint={t('team.linkHint')} onFocus={(e) => e.target.select()} readOnly />}
+        {sent && (
+          <>
+            <Notice tone={sent.email === 'none' ? 'warn' : 'good'}>{t(`team.mail.${sent.email}`)}</Notice>
+            <TextField label={t('team.link')} value={sent.url} hint={t('team.linkHint')} onFocus={(e) => e.target.select()} readOnly />
+          </>
+        )}
       </form>
       {removing && (
         <Confirm
@@ -793,6 +799,39 @@ function AccountSettings() {
         </div>
       </form>
       <SecurityCards />
+      {!me.user.isPlatformAdmin && <DeleteAccount />}
     </div>
+  )
+}
+
+function DeleteAccount() {
+  const { t } = useI18n()
+  const { me, refresh } = useBusiness()
+  const [asking, setAsking] = useState(false)
+  return (
+    <Card title={t('account.delete')}>
+      <div className="stack">
+        <p>{t('account.deleteHint')}</p>
+        <div className="actions">
+          <Button variant="secondary" onClick={() => setAsking(true)}>
+            {t('account.delete')}
+          </Button>
+        </div>
+      </div>
+      {asking && (
+        <ReauthDialog
+          title={t('account.deleteTitle')}
+          body={t('account.deleteBody')}
+          confirm={t('account.delete')}
+          danger
+          withCode={me.user.twoStep}
+          onClose={() => setAsking(false)}
+          onSubmit={async (v) => {
+            await api.post('/auth/account/delete', v)
+            await refresh()
+          }}
+        />
+      )}
+    </Card>
   )
 }

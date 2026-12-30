@@ -26,8 +26,11 @@ test('pages have no accessibility problems that can be detected automatically', 
   const { haircut } = await newBusiness(page)
   const { id } = await dueCustomer(page, haircut, 'Ada')
   for (const firstName of ['Bo', 'Bob']) await api(page, 'POST', '/customers', { firstName, phone: '+31612345678', allowDuplicate: true })
+  await api(page, 'PUT', '/loyalty/program', { active: true, pointsPerVisit: 10, referralPoints: 0 })
+  const { cardUrl } = await api<{ cardUrl: string }>(page, 'GET', `/loyalty/customers/${id}`)
+  const bookingUrl = `/b/${cardUrl.split('/').at(-1)}`
   const { url } = await api<{ url: string }>(page, 'GET', '/qr')
-  for (const path of ['/', '/onboarding', '/customers', `/customers/${id}`, `/customers/${id}/edit`, '/customers/duplicates', '/customers/import', '/growth', '/growth/segments', '/growth/care', '/growth/loyalty', '/growth/reports', '/businesses', '/growth/feedback', '/campaigns', '/campaigns/new?audience=due', '/campaigns/templates', '/campaigns/outbox', '/qr', '/settings', '/settings/business', '/settings/services', '/settings/messaging', '/settings/sync', '/settings/privacy', '/settings/team', '/settings/security', '/settings/modules', '/settings/plan', '/settings/lab', '/settings/lab?show=started', '/settings/lab?show=inbox', '/settings/lab?show=wallet', '/settings/lab?show=channels', '/settings/lab?show=brand', '/settings/audit', '/settings/account', url]) {
+  for (const path of ['/', '/onboarding', '/customers', `/customers/${id}`, `/customers/${id}/edit`, '/customers/duplicates', '/customers/requests', bookingUrl, '/customers/import', '/growth', '/growth/segments', '/growth/care', '/growth/loyalty', '/growth/reports', '/businesses', '/growth/feedback', '/campaigns', '/campaigns/new?audience=due', '/campaigns/templates', '/campaigns/outbox', '/qr', '/settings', '/settings/business', '/settings/services', '/settings/messaging', '/settings/sync', '/settings/privacy', '/settings/team', '/settings/security', '/settings/modules', '/settings/plan', '/settings/lab', '/settings/lab?show=started', '/settings/lab?show=inbox', '/settings/lab?show=wallet', '/settings/lab?show=channels', '/settings/lab?show=brand', '/settings/audit', '/settings/account', url]) {
     await page.goto(path)
     found.push(...(await problems(page)))
   }
