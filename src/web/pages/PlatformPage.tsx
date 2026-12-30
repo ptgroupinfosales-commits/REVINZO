@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { isBuilt } from '../../shared/modules'
+import { isBuilt, MODULES, type ModuleKey } from '../../shared/modules'
 import { ENDING_DAYS, LIMIT_KEYS, PLAN_KEYS, type Period, type PlanKey, type PlanLimits } from '../../shared/plans'
 import { addPeriod, lastDay, toCents, toEuro, usePrice } from '../components/plans'
 import { Logo, SignOut } from '../components/Shell'
 import { Badge, Button, Card, Check, Confirm, ErrorNotice, Load, Notice, PageHead, SelectField, Tabs, TextField } from '../components/ui'
 import { api } from '../lib/api'
-import { Mailbox } from '../components/email'
+import { Mailbox, VerifyNotice } from '../components/email'
 import { SecurityCards } from '../components/security'
 import { useAction, useApi, useDebounced } from '../lib/hooks'
 import { useI18n } from '../lib/i18n'
@@ -84,6 +84,7 @@ function PlatformOverview() {
       </header>
       <main>
         <PageHead title={t('platform.title')} />
+        <VerifyNotice />
         <Tabs
           current={section}
           items={[
@@ -109,18 +110,23 @@ function PlatformBusinesses() {
   const data = useApi<PlatformData>(`/platform?${new URLSearchParams({ q, page: String(page), ...(requests ? { requests: '1' } : {}), ...(ending ? { ending: '1' } : {}) }).toString()}`)
   const [open, setOpen] = useState<string | null>(null)
   const [stopping, setStopping] = useState(false)
+  const [suspending, setSuspending] = useState<PlatformTenant | null>(null)
   const { busy, error, run } = useAction()
   const act = (path: string, body: object) =>
     void run(async () => {
       await api.post(path, body)
       data.reload()
-    }).then((ok) => ok && setStopping(false))
+    }).then((ok) => {
+      if (!ok) return
+      setStopping(false)
+      setSuspending(null)
+    })
   return (
     <>
         <Load {...data}>
           {(d) => (
             <div className="stack-lg">
-              {!stopping && <ErrorNotice error={error} />}
+              {!stopping && !suspending && <ErrorNotice error={error} />}
               {d.sendingPaused ? (
                 <Notice
                   tone="bad"
@@ -222,7 +228,7 @@ function PlatformBusinesses() {
                           variant="quiet"
                           busy={busy}
                           aria-label={`${t(b.status === 'active' ? 'platform.suspend' : 'platform.activate')}: ${b.name}`}
-                          onClick={() => act(`/platform/tenants/${b.id}/status`, { status: b.status === 'active' ? 'suspended' : 'active' })}
+                          onClick={() => (b.status === 'active' ? setSuspending(b) : act(`/platform/tenants/${b.id}/status`, { status: 'active' }))}
                         >
                           {t(b.status === 'active' ? 'platform.suspend' : 'platform.activate')}
                         </Button>
@@ -256,6 +262,9 @@ function PlatformBusinesses() {
       {stopping && (
         <Confirm title={t('platform.stopAll')} body={t('platform.stopBody')} confirm={t('platform.stopAll')} danger busy={busy} error={error} onClose={() => setStopping(false)} onConfirm={() => act('/platform/sending', { paused: true })} />
       )}
+      {suspending && (
+        <Confirm title={`${t('platform.suspend')}: ${suspending.name}`} body={t('platform.suspendBody')} confirm={t('platform.suspend')} danger busy={busy} error={error} onClose={() => setSuspending(null)} onConfirm={() => act(`/platform/tenants/${suspending.id}/status`, { status: 'suspended' })} />
+      )}
     </>
   )
 }
@@ -263,10 +272,11 @@ function PlatformBusinesses() {
 function TenantPlan({ b, limits, onChange }: { b: PlatformTenant; limits: PlatformData['limits']; onChange: () => void }) {
   const { t, number } = useI18n()
   const [plan, setPlan] = useState<PlanKey>(b.requestedPlan ?? b.chosenPlan ?? b.plan)
-  const [until, setUntil] = useState(b.validUntil && b.plan === b.chosenPlan ? lastDay(b.validUntil).slice(0, 10) : '')
+  // The end of a trial is not the end of the plan somebody asks for.
+  const [until, setUntil] = useState(b.validUntil && b.plan === b.chosenPlan && !(b.trial && b.requestedPlan) ? lastDay(b.validUntil).slice(0, 10) : '')
   // A request brings its own period and the price of the list.
   const [period, setPeriod] = useState<Period>((b.requestedPlan ? b.requestedPeriod : b.period) ?? 'month')
-  const [price, setPrice] = useState(b.requestedPlan || !b.price ? '' : toEuro(b.price))
+  const [price, setPrice] = useState(b.requestedPlan || b.trial ? '' : toEuro(b.price))
   const [trial, setTrial] = useState(b.trial && !b.requestedPlan)
   const { busy, error, run } = useAction()
   const paid = plan !== 'pilot' && plan !== 'free'
@@ -286,7 +296,11 @@ function TenantPlan({ b, limits, onChange }: { b: PlatformTenant; limits: Platfo
       }}
     >
       <div className="cols">
-        <SelectField label={t('settings.plan')} value={plan} onChange={(e) => setPlan(e.target.value as PlanKey)}>
+        <SelectField label={t('settings.plan')} value={plan} onChange={(e) => {
+            setPlan(e.target.value as PlanKey)
+            // The price in the field was agreed for the other plan.
+            setPrice('')
+          }}>
           {PLAN_KEYS.map((p) => (
             <option key={p} value={p}>
               {t(`plan.${p}`)}
@@ -300,7 +314,10 @@ function TenantPlan({ b, limits, onChange }: { b: PlatformTenant; limits: Platfo
           <Check label={t('platform.trial')} hint={t('platform.trialHint')} checked={trial} onChange={(e) => setTrial(e.target.checked)} />
           {!trial && (
             <div className="cols">
-              <SelectField label={t('plan.period')} value={period} onChange={(e) => setPeriod(e.target.value as Period)}>
+              <SelectField label={t('plan.period')} value={period} onChange={(e) => {
+                setPeriod(e.target.value as Period)
+                setPrice('')
+              }}>
                 <option value="month">{t('plan.period.month')}</option>
                 <option value="year">{t('plan.period.year')}</option>
               </SelectField>
@@ -339,6 +356,8 @@ interface AuditDetails {
   period?: Period
   trial?: boolean
   validUntil?: string | null
+  module?: string
+  enabled?: boolean
   before?: Record<string, number | boolean | null>
   after?: Record<string, number | boolean | null>
 }
@@ -410,7 +429,7 @@ function PlatformAudit() {
   const changes = useCatalogChanges()
   const { t, tx, dateTime } = useI18n()
   const [open, setOpen] = useState(false)
-  const data = useApi<{ entries: { id: string; action: string; actorName: string | null; businessName: string | null; createdAt: string; metadata: AuditDetails }[] }>(open ? '/platform/audit' : null)
+  const data = useApi<{ entries: { id: string; action: string; actorName: string | null; businessName: string | null; resellerName: string | null; createdAt: string; metadata: AuditDetails }[] }>(open ? '/platform/audit' : null)
   return (
     <Card title={t('platform.audit')}>
       <details onToggle={(e) => setOpen(e.currentTarget.open)}>
@@ -423,8 +442,9 @@ function PlatformAudit() {
                   <span>
                     {tx(`audit.${e.action}`, e.action)}
                     {e.metadata.plan && ` (${t(`plan.${e.metadata.plan}`)})`}
+                    {e.metadata.module && Object.hasOwn(MODULES, e.metadata.module) && ` (${MODULES[e.metadata.module as ModuleKey].name}: ${t(e.metadata.enabled ? 'tenant.active' : 'modules.off')})`}
                     {e.metadata.after && <small>{changes(e.metadata)}</small>}
-                    <small>{[e.businessName, e.actorName].filter(Boolean).join(' · ')}</small>
+                    <small>{[e.businessName, e.resellerName, e.actorName].filter(Boolean).join(' · ')}</small>
                   </span>
                   <small>{dateTime(e.createdAt)}</small>
                 </li>

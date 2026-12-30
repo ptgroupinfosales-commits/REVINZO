@@ -17,7 +17,7 @@ merged). `git log -1` shows the latest commit. PRODUCTION does not exist.
 ## State on 30 December 2026
 
 - No half-finished code. Migrations 0001 to 0016 are applied locally and on TEST.
-- Test results are in TEST_PLAN. TEST holds 84 customers, 292 visits, 2 businesses and 4 users, unchanged by the migrations.
+- Test results are in TEST_PLAN. TEST holds 84 customers, 292 visits, 2 businesses and 5 users, one of them the administrator.
 - TEST runs commit `b86a60b`, Worker version `8ed9a2c2-56c1-4b72-b5f2-8eae7ad24b7c`. Later commits only change documentation.
 - Point before migration 0016, usable until 6 January 2027: bookmark `00000005-00000008-00005151-10a61991022bd14922d7ee3b699a500b`. The code of
   `6ed5d23` also works without going back in the database.
@@ -25,8 +25,8 @@ merged). `git log -1` shows the latest commit. PRODUCTION does not exist.
 - The form to ask for a visit is not used by the demo businesses, because both have an own booking link (`example.com`). Emptying that link under
   Settings → Business shows it.
 - Loyalty and the two-step rule are off on TEST until an owner switches them on.
-- Administrator: the owner makes an own account with a one-time link (`npm run admin -- invite --env test`, valid 72 hours, see DEPLOYMENT). A first link was
-  made on 30 December 2026 and given to the owner only; at 13:20 UTC it had not been used and no administrator existed. **Never give administrator rights to a demo account**; the server refuses them too.
+- Administrator: the owner made an own account on 30 December 2026, with two-step sign-in and 8 recovery codes; the link is spent. It is the only one.
+  **Never reset, change or sign in to it, and never give administrator rights to a demo account**; the server refuses the latter too. If the owner is locked out: DEPLOYMENT.
 
 ## Unfinished
 
@@ -38,7 +38,7 @@ features), payment and invoices, real messages.
 
 ## For the owner
 
-1. Open the administrator link and set up two-step sign-in. Then sign in on TEST and try the new pages; signed-in pages of the hosted version have not been checked by the developer, who has no access code.
+1. Confirm the address of the administrator account (notice on its first page). Sign in on TEST and try the new pages; signed-in pages of the hosted version have not been checked by the developer, who has no access code.
 2. Renew the API token before 5 January 2027 if more deployments are needed. The running demo does not need it.
 3. Native speakers check the Vietnamese, Dutch and Slovak texts, account emails included.
 4. Review the pull request.

@@ -7,6 +7,7 @@ import type { Permission } from '../../shared/permissions'
 import type { TenantSettings } from '../../shared/settings'
 import { ServiceRow, FreshnessNotice } from '../components/shared'
 import { CloseBusinessCard, ReauthDialog, SecurityCards } from '../components/security'
+import { VerifyNotice } from '../components/email'
 import { Logo, SignOut } from '../components/Shell'
 import { Badge, Button, ButtonLink, Card, Check, Confirm, ErrorNotice, Load, Notice, PageHead, SelectField, TextArea, TextField } from '../components/ui'
 import { BusinessSecurity } from './SecurityPage'
@@ -733,6 +734,7 @@ export function AccountPage() {
       </header>
       <main>
         <PageHead title={t('settings.account')} />
+        <VerifyNotice />
         {me && <AccountSettings />}
       </main>
     </div>

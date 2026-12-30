@@ -1151,6 +1151,7 @@ export const sk: Dictionary = {
   'audit.user.deleted': 'Účet odstránený',
   'todo.requests': 'Žiadosti o termín: {n}',
   'bookingPage.ask': 'Požiadať o termín',
+  'platform.suspendBody': 'Nikto v tejto firme nebude môcť pracovať a neodíde žiadna správa, kým ju neobnovíte. Nič sa nevymaže.',
   'platform.paused': 'Odosielanie zastavené',
   'platform.suspend': 'Pozastaviť',
   'platform.activate': 'Obnoviť',

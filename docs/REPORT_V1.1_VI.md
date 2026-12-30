@@ -38,8 +38,8 @@ chỉ chứa dữ liệu giả. Chưa có production, chưa gửi email thật, 
 | Kiểm tra | Kết quả |
 | --- | --- |
 | Typecheck, lint | Không lỗi |
-| Unit và integration | 352/352 đạt |
-| Trình duyệt (máy tính, máy tính bảng, điện thoại, bốn ngôn ngữ) | 77/77 đạt |
+| Unit và integration | 357/357 đạt |
+| Trình duyệt (máy tính, máy tính bảng, điện thoại, bốn ngôn ngữ) | 78/78 đạt |
 | Build, dry-run cho TEST | Đạt |
 | `npm audit` | 0 lỗ hổng đã biết |
 | Phục hồi | Làm hỏng cơ sở dữ liệu ở từng bước gửi: không gửi trùng. Khôi phục bản sao lưu cục bộ: 50 bảng giống hệt |

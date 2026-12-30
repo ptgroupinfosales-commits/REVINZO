@@ -1,6 +1,5 @@
-import { execFileSync } from 'node:child_process'
 import { expect, test } from '@playwright/test'
-import { api, dueCustomer, newBusiness, noSidewaysScroll, ORIGIN, unique } from './helpers'
+import { api, dueCustomer, newBusiness, noSidewaysScroll, ORIGIN, unique, sql } from './helpers'
 
 test('loyalty: start the program, invite a friend, give a reward', async ({ page, browser }) => {
   const { haircut } = await newBusiness(page, 'Salon Points')
@@ -93,7 +92,7 @@ test('answers feedback from the app', async ({ page }) => {
   const { haircut } = await newBusiness(page)
   await dueCustomer(page, haircut, 'Rita')
   // The feedback itself comes from a personal link in a message; here only the answer matters.
-  execFileSync('npx', ['wrangler', 'd1', 'execute', 'DB', '--local', '--persist-to', '.wrangler/e2e-state', '--command', `INSERT INTO feedback (id, tenant_id, customer_id, appointment_id, rating, comment, created_at) SELECT lower(hex(randomblob(16))), a.tenant_id, a.customer_id, a.id, 2, 'Too long a wait', a.created_at FROM appointments a JOIN customers c ON c.tenant_id = a.tenant_id AND c.id = a.customer_id WHERE c.first_name = 'Rita' ON CONFLICT DO NOTHING`], { stdio: 'ignore' })
+  await sql(`INSERT INTO feedback (id, tenant_id, customer_id, appointment_id, rating, comment, created_at) SELECT lower(hex(randomblob(16))), a.tenant_id, a.customer_id, a.id, 2, 'Too long a wait', a.created_at FROM appointments a JOIN customers c ON c.tenant_id = a.tenant_id AND c.id = a.customer_id WHERE c.first_name = 'Rita' ON CONFLICT DO NOTHING`)
   await page.goto('/growth/feedback')
   await page.getByRole('button', { name: 'Answer', exact: true }).click()
   await expect(page.getByLabel('Your answer')).toHaveValue(/^Hello Rita,/)

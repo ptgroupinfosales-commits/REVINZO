@@ -1164,6 +1164,7 @@ export const nl: Dictionary = {
   'todo.requests': '{n} aanvragen voor een bezoek',
   'todo.requests_one': '1 aanvraag voor een bezoek',
   'bookingPage.ask': 'Bezoek aanvragen',
+  'platform.suspendBody': 'Niemand in dit bedrijf kan werken en er gaan geen berichten uit tot je het weer activeert. Er wordt niets verwijderd.',
   'platform.paused': 'Verzenden gestopt',
   'platform.suspend': 'Blokkeren',
   'platform.activate': 'Weer activeren',

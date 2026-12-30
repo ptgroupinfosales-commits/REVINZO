@@ -1163,6 +1163,7 @@ export const en = {
   'todo.requests': '{n} requests for a visit',
   'todo.requests_one': '1 request for a visit',
   'bookingPage.ask': 'Ask for a visit',
+  'platform.suspendBody': 'Nobody in this business can work until you reactivate it, and no messages leave. Nothing is deleted.',
   'platform.paused': 'Sending stopped',
   'platform.suspend': 'Suspend',
   'platform.activate': 'Reactivate',

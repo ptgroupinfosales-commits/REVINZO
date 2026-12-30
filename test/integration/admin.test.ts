@@ -7,7 +7,7 @@ import { app } from '../../src/worker/app'
 import type { Env } from '../../src/worker/env'
 import { totpCode } from '../../src/worker/lib/totp'
 import { cleanUp } from '../../src/worker/jobs'
-import { Client, createAdmin, createBusiness, emailOf, expectCode, linkFor, login, PASSWORD, unique } from './helpers'
+import { addMember, addResellerUser, Client, createAdmin, createBusiness, createCustomer, emailOf, expectCode, linkFor, login, PASSWORD, unique, withTwoStep } from './helpers'
 
 const STRONG = 'four-words-in-a-row'
 async function invite(now = Date.now()): Promise<string> {
@@ -134,5 +134,77 @@ describe('the list for bookkeeping', () => {
     const b = await createBusiness()
     await env.DB.prepare(`INSERT INTO usage_months (tenant_id, month, messages) VALUES (?1, '2020-01', 5), (?1, '2020-02', 7), (?1, ?2, 9)`).bind(b.id, new Date().toISOString().slice(0, 7)).run()
     expect((await b.owner.ok('GET', '/business/plan')).months).toEqual([{ month: '2020-02', messages: 7 }, { month: '2020-01', messages: 5 }])
+  })
+})
+
+describe('every route for administrators', () => {
+  const routes = [...new Set(app.routes.filter((r) => r.method !== 'ALL' && r.path.startsWith('/api/platform')).map((r) => `${r.method} ${r.path.replace('/api', '')}`))]
+
+  it('does not exist for anybody else, and waits for two-step sign-in', async () => {
+    expect(routes.length).toBeGreaterThan(18)
+    const b = await createBusiness()
+    const seller = await createBusiness('Seller')
+    const { email } = await withTwoStep(seller)
+    const admin = await createAdmin()
+    const { id } = await admin.ok('POST', '/platform/resellers', { name: 'Partner', commissionPercent: 20, commissionMonths: 12 })
+    await addResellerUser(admin, id, email)
+    await seller.owner.ok('GET', '/reseller')
+    // Appointed, but without the second step.
+    const half = await createBusiness('Half')
+    await env.DB.prepare('UPDATE users SET is_platform_admin = 1 WHERE email = ?').bind(await emailOf(half.owner)).run()
+    const people: [string, Client, number, string][] = [
+      ['nobody', new Client(), 401, 'not_signed_in'],
+      ['owner', b.owner, 404, 'not_found'],
+      ['manager', await addMember(b, 'manager'), 404, 'not_found'],
+      ['staff', await addMember(b, 'staff'), 404, 'not_found'],
+      ['reseller', seller.owner, 404, 'not_found'],
+      ['administrator without two-step sign-in', half.owner, 403, 'two_step_required'],
+    ]
+    const before = await env.DB.prepare(`SELECT (SELECT group_concat(revision) FROM plan_catalog) AS plans, (SELECT COUNT(*) FROM resellers) AS resellers, (SELECT status FROM tenants WHERE id = ?1) AS status, (SELECT COUNT(*) FROM subscriptions WHERE tenant_id = ?1) AS plan, (SELECT sending_paused FROM platform_state) AS paused`).bind(b.id).first()
+    for (const route of routes) {
+      const [method, path] = route.split(' ') as [string, string]
+      // Real ids, so a missing check would really do something.
+      const url = path.replace('/tenants/:id', `/tenants/${b.id}`).replace('/resellers/:id', `/resellers/${id}`).replace(':plan', 'pro').replace(':userId', 'x')
+      const body = { plan: 'growth', validUntil: null, period: 'month', price: null, trial: false, paused: true, status: 'suspended', key: 'loyalty', enabled: false, name: 'X', commissionPercent: 1, commissionMonths: 1, days: 5, email, password: PASSWORD }
+      for (const [who, client, status, code] of people) {
+        const r = await client.request(method, url, method === 'GET' ? undefined : body)
+        expect([who, route, r.status, r.body.error?.code]).toEqual([who, route, status, code])
+      }
+    }
+    expect(await env.DB.prepare(`SELECT (SELECT group_concat(revision) FROM plan_catalog) AS plans, (SELECT COUNT(*) FROM resellers) AS resellers, (SELECT status FROM tenants WHERE id = ?1) AS status, (SELECT COUNT(*) FROM subscriptions WHERE tenant_id = ?1) AS plan, (SELECT sending_paused FROM platform_state) AS paused`).bind(b.id).first()).toEqual(before)
+  })
+
+  it('shows no customer, message or address of a business', async () => {
+    const admin = await createAdmin()
+    const b = await createBusiness('Private Salon')
+    const c = await createCustomer(b, { firstName: 'Zuzanna' })
+    for (const route of routes.filter((r) => r.startsWith('GET') && !r.includes('mailbox') && !r.includes('/resellers/:id'))) {
+      const r = await admin.request('GET', route.split(' ')[1]!.replace(':id', b.id))
+      expect(r.status, route).toBe(200)
+      expect(JSON.stringify(r.body), route).not.toMatch(new RegExp(`Zuzanna|${c.email}|${await emailOf(b.owner)}`))
+    }
+  })
+
+  it('finds a business whatever the case of its letters, and names what was changed', async () => {
+    const admin = await createAdmin()
+    const tag = unique()
+    const b = await createBusiness(`Tiệm Đẹp ${tag}`)
+    for (const q of [`Tiệm Đẹp ${tag}`, `tiệm đẹp ${tag}`, `TIỆM ĐẸP ${tag}`.toUpperCase(), `Đẹp ${tag}`]) {
+      expect((await admin.ok('GET', `/platform?q=${encodeURIComponent(q)}`)).tenants.map((t: { id: string }) => t.id), q).toEqual([b.id])
+    }
+    expect((await admin.ok('GET', `/platform?q=${encodeURIComponent(`Đep ${tag}`)}`)).total).toBe(0)
+    await admin.ok('POST', '/platform/resellers', { name: `Đại lý ${tag}`, commissionPercent: 20, commissionMonths: 12 })
+    await admin.ok('POST', `/platform/tenants/${b.id}/modules`, { key: 'loyalty', enabled: false })
+    const { entries } = await admin.ok('GET', '/platform/audit')
+    expect(entries).toContainEqual(expect.objectContaining({ action: 'reseller.created', resellerName: `Đại lý ${tag}` }))
+    expect(entries).toContainEqual(expect.objectContaining({ action: 'module.changed', businessName: `Tiệm Đẹp ${tag}`, metadata: { module: 'loyalty', enabled: false } }))
+  })
+
+  it('refuses a write without the token of the session', async () => {
+    const admin = await createAdmin()
+    const csrf = admin.csrf
+    admin.csrf = 'x'
+    expectCode(await admin.post('/platform/sending', { paused: true }), 403, 'bad_csrf_token')
+    admin.csrf = csrf
   })
 })

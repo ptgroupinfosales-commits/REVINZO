@@ -1151,6 +1151,7 @@ export const vi: Dictionary = {
   'audit.user.deleted': 'Đã xóa tài khoản',
   'todo.requests': '{n} yêu cầu đặt lịch',
   'bookingPage.ask': 'Yêu cầu đặt lịch',
+  'platform.suspendBody': 'Không ai trong doanh nghiệp này làm việc được và không tin nhắn nào được gửi cho đến khi bạn mở lại. Không có gì bị xóa.',
   'platform.paused': 'Đang dừng gửi',
   'platform.suspend': 'Tạm khóa',
   'platform.activate': 'Mở lại',

@@ -1,7 +1,6 @@
-import { execFileSync } from 'node:child_process'
 import { expect, test } from '@playwright/test'
 import { totpCode } from '../src/worker/lib/totp'
-import { api, dueCustomer, mailLink, newBusiness, PASSWORD, signIn, unique } from './helpers'
+import { api, dueCustomer, mailLink, newBusiness, PASSWORD, signIn, unique, sql } from './helpers'
 
 test('set a new password with the link from the email', async ({ page, browser }) => {
   const { email } = await newBusiness(page)
@@ -137,7 +136,7 @@ test('signing in again after signing up twice shows no difference', async ({ pag
 test('a platform administrator sets up two-step sign-in before anything else', async ({ page }) => {
   const { email } = await newBusiness(page)
   // Administrators are appointed in the database, on purpose without a screen for it.
-  execFileSync('npx', ['wrangler', 'd1', 'execute', 'DB', '--local', '--persist-to', '.wrangler/e2e-state', '--command', `UPDATE users SET is_platform_admin = 1 WHERE email = '${email}'`], { stdio: 'ignore' })
+  await sql(`UPDATE users SET is_platform_admin = 1 WHERE email = '${email}'`)
   await page.goto('/platform')
   await expect(page.getByText('Platform administrators need two-step sign-in.')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Account emails' })).toHaveCount(0)

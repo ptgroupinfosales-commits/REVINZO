@@ -76,6 +76,9 @@ export interface CommissionInput {
 export function commission(b: CommissionInput, r: { percent: number; months: number }, now: Date): number {
   if (b.own || b.trial || !b.active || !b.price || !(PAID_PLANS as readonly string[]).includes(b.plan)) return 0
   const end = new Date(b.linkedAt)
+  const day = end.getUTCDate()
   end.setUTCMonth(end.getUTCMonth() + r.months)
+  // The 31st plus one month is the last day of a shorter month, not a day in the month after it.
+  if (end.getUTCDate() !== day) end.setUTCDate(0)
   return now < end ? Math.round((perMonth(b.price, b.period) * r.percent) / 100) : 0
 }

@@ -83,8 +83,8 @@ Files are in `test/integration` unless they start with `e2e` or `test/unit`.
 | Check | Result |
 | --- | --- |
 | Types and lint | No errors, no warnings |
-| Unit and integration | 352 of 352 passed |
-| End to end | 77 of 77 passed |
+| Unit and integration | 357 of 357 passed |
+| End to end | 78 of 78 passed |
 | Build, dry-run for TEST | Passed |
 | `npm audit` | 0 known vulnerabilities |
 
@@ -97,6 +97,10 @@ well. One was a mistake in the test. No test was removed or weakened to pass.
 - Rehearsal on 30 December 2026 with the same bundle that TEST runs, on a local computer in TEST mode with its own code and secret, phone size, Vietnamese: the
   administrator link through the access code, wrong code, demo address and short password refused, two-step set-up, link refused the second time; then sign-up
   through the screens and 34 signed-in pages without an error or sideways scrolling. This is not the hosted version itself.
+- The work of an administrator was rehearsed the same way on 30 December 2026, 48 checks passed: list prices, a request granted, an agreed price kept when the
+  list changes, limits, trial, suspending, a reseller from invitation to commission,
+  the platform stop, search, CSV, modules, the start of new businesses, the activity list and signing in with a recovery code. Every administrator route answers "not found" to owners, managers,
+  staff and resellers (`admin`). The account of the owner on TEST was only read, never signed in to.
 - The version before migration 0016 (`6ed5d23`) ran its own tests on the database with it: 337 of 339 passed. One failure only compares the list of
   migration names. The other, a two-step test, did not come back in three more runs; the likely cause is a test helper that made a code just before it
   expired, now corrected. In 62 rounds of three sign-ins at once with the same code, exactly one got in each time.

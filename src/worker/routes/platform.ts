@@ -25,14 +25,21 @@ platform.use(requirePlatformAdmin)
 
 const PAGE = 25
 
+/** SQLite's lower() knows a to z only, so "Đẹp" and "đẹp" differ there. Looks for the usual ways to write the same words. */
+function spellings(q: string): string[] {
+  const small = q.toLowerCase()
+  const names = small.replace(/(^|\s)(\S)/gu, (_, space: string, letter: string) => space + letter.toUpperCase())
+  return [...new Set([q, small, names, q.toUpperCase()].map((s) => s.replace(/[A-Z]/g, (l) => l.toLowerCase())))]
+}
+
 platform.get('/', async (c) => {
-  const q = (c.req.query('q') ?? '').trim().slice(0, 100).toLowerCase()
+  const words = (c.req.query('q') ?? '').trim().slice(0, 100)
+  const q = words && JSON.stringify(spellings(words))
   const requests = c.req.query('requests') === '1' ? 1 : 0
   const ending = c.req.query('ending') === '1' ? 1 : 0
   const page = Math.min(10_000, Math.max(1, Math.trunc(Number(c.req.query('page'))) || 1))
   const now = new Date().toISOString()
-  // Upper and lower case count as equal for a to z only; SQLite knows no others.
-  const where = `(?1 = '' OR instr(lower(t.name), ?1) > 0) AND (?2 = 0 OR s.requested_plan IS NOT NULL) AND (?5 = 0 OR (s.valid_until > ?3 AND s.valid_until <= ?6))`
+  const where = `(?1 = '' OR EXISTS (SELECT 1 FROM json_each(?1) j WHERE instr(lower(t.name), j.value) > 0)) AND (?2 = 0 OR s.requested_plan IS NOT NULL) AND (?5 = 0 OR (s.valid_until > ?3 AND s.valid_until <= ?6))`
   const soon = new Date(Date.now() + ENDING_DAYS * DAY_MS).toISOString()
   const [state, totals, tenants, money, catalog] = await c.env.DB.batch([
     c.env.DB.prepare('SELECT sending_paused FROM platform_state WHERE id = 1'),
@@ -96,8 +103,8 @@ platform.get('/export.csv', async (c) => {
 /** What administrators did, and businesses that were closed. Never what happened inside a business. */
 platform.get('/audit', async (c) => {
   const { results } = await c.env.DB.prepare(
-    `SELECT a.id, a.action, a.metadata, a.created_at AS createdAt, u.name AS actorName, t.name AS businessName FROM audit_logs a
-     LEFT JOIN users u ON u.id = a.actor_user_id LEFT JOIN tenants t ON t.id = a.tenant_id
+    `SELECT a.id, a.action, a.metadata, a.created_at AS createdAt, u.name AS actorName, t.name AS businessName, r.name AS resellerName FROM audit_logs a
+     LEFT JOIN users u ON u.id = a.actor_user_id LEFT JOIN tenants t ON t.id = a.tenant_id LEFT JOIN resellers r ON a.target_type = 'reseller' AND r.id = a.target_id
      WHERE (a.actor_type = 'platform_admin' OR a.action IN ('business.created', 'business.deleted', 'plan.requested', 'plan.request_cancelled')) AND a.created_at < ? ORDER BY a.created_at DESC LIMIT 50`,
   )
     .bind(c.req.query('before') ?? '9999')
