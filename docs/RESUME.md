@@ -16,15 +16,17 @@ merged). `git log -1` shows the latest commit. PRODUCTION does not exist.
 
 ## State on 30 December 2026
 
-- No half-finished code. Migrations 0001 to 0015 are applied locally and on TEST.
+- No half-finished code. Migrations 0001 to 0016 are applied locally and on TEST.
 - Test results are in TEST_PLAN. TEST holds 84 customers, 292 visits, 2 businesses and 4 users, unchanged by the migrations.
-- TEST runs commit `6ed5d23`, Worker version `17b2dc42-7179-4a9c-bbe6-518e24377096`. Later commits only change documentation.
-- Point before migration 0015, usable until 6 January 2027: bookmark `00000005-00000002-00005150-48a7e4f5ea84f32223b92b45ed270c64`. The code of
-  `6aa159e` also works without going back in the database.
+- TEST runs commit `9b5fd56`, Worker version `70503cd6-5932-4971-af7d-d62b70f06f64`. Later commits only change documentation.
+- Point before migration 0016, usable until 6 January 2027: bookmark `00000005-00000008-00005151-10a61991022bd14922d7ee3b699a500b`. The code of
+  `6ed5d23` also works without going back in the database.
 - Restore points of the TEST database are kept by Cloudflare for 7 days on the Free plan. Restoring replaces the whole database, so only on the owner's word.
+- The form to ask for a visit is not used by the demo businesses, because both have an own booking link (`example.com`). Emptying that link under
+  Settings → Business shows it.
 - Loyalty and the two-step rule are off on TEST until an owner switches them on.
 - Administrator: the owner makes an own account with a one-time link (`npm run admin -- invite --env test`, valid 72 hours, see DEPLOYMENT). A first link was
-  made on 30 December 2026 and given to the owner only. **Never give administrator rights to a demo account**; the server refuses them too.
+  made on 30 December 2026 and given to the owner only; at 02:10 UTC it had not been used and no administrator existed. **Never give administrator rights to a demo account**; the server refuses them too.
 
 ## Unfinished
 
@@ -47,7 +49,7 @@ features), payment and invoices, real messages.
 
 1. `git fetch origin develop/revinzo-v1 && git checkout develop/revinzo-v1 && git pull`
 2. `npm install`, then `npm run check`, then `npm run test:e2e` (about 4 minutes). Not at the same time: both use `dist`.
-3. Read CLAUDE.md, KNOWN_ISSUES and ROADMAP, and start with the first unfinished item. A new migration gets number 0016; never edit an older one.
+3. Read CLAUDE.md, KNOWN_ISSUES and ROADMAP, and start with the first unfinished item. A new migration gets number 0017; never edit an older one.
 4. Before a migration on TEST: `npx wrangler d1 time-travel info DB --env test`, then `npx wrangler d1 migrations apply DB --env test --remote`.
 5. Deploying from a cloud session does not touch the secrets. Never print or replace `APP_SECRET` or `TEST_ACCESS_CODE`.
 

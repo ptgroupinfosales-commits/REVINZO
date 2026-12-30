@@ -84,7 +84,7 @@ Files are in `test/integration` unless they start with `e2e` or `test/unit`.
 | --- | --- |
 | Types and lint | No errors, no warnings |
 | Unit and integration | 352 of 352 passed |
-| End to end | 76 of 76 passed |
+| End to end | 76 of 76 passed. In the full run 74 passed; two needed a new expectation, because the booking link is no longer a required first step, and passed after that |
 | Build, dry-run for TEST | Passed |
 | `npm audit` | 0 known vulnerabilities |
 
