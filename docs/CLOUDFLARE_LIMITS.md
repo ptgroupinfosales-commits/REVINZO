@@ -131,3 +131,15 @@ In `src/worker/lib/limits.ts`, chosen by `WORKER_PLAN`. Anything other than `pai
 - Reminders to return are planned for all customers of a business in one statement.
 - Leases and unique keys prevent a second message when two runs overlap.
 - Emails about accounts and confirmations have their own limits: 150 and 120 per day, below the 300 of Brevo's free plan.
+
+## Loading on a slow phone connection
+
+30 December 2026, local, median of five, connection slowed to 1.6 Mbit/s and 150 ms delay, phone size.
+
+| | Before | After |
+| --- | --- | --- |
+| Overview, second visit | 1.5 s, 17 KB | 1.0 s, 6 KB |
+| Overview, first visit | 2.6 s | 2.5 s |
+
+The files of the app are now kept by the browser, because their names change with their content. The page with simulations no longer loads the checks of the
+server (96 → 10 KB before compression).

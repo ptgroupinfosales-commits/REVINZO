@@ -1,6 +1,6 @@
 # Resume here
 
-State on 29 December 2026. Branch `develop/revinzo-v1`, pull request <https://github.com/ptgroupinfosales-commits/REVINZO/pull/1> (open, not
+State on 30 December 2026. Branch `develop/revinzo-v1`, pull request <https://github.com/ptgroupinfosales-commits/REVINZO/pull/1> (open, not
 merged). `git log -1` shows the latest commit. PRODUCTION does not exist.
 
 **V1.1 is built, tested and documented. TEST runs on the Cloudflare Free plan as a demo with invented data.** Details in
@@ -14,35 +14,29 @@ merged). `git log -1` shows the latest commit. PRODUCTION does not exist.
 | Prices and resellers, in Vietnamese | [COMMERCIAL_PLAN_VI.md](COMMERCIAL_PLAN_VI.md) |
 | Measurements and the Free plan | [CLOUDFLARE_LIMITS.md](CLOUDFLARE_LIMITS.md) |
 
-## Paused on the owner's request
+## State on 30 December 2026
 
-Development is paused since 29 December 2026 and nothing was in progress. Continue only when the owner asks. Until then: no deployment, no paid service, and
-**no administrator rights for anyone on TEST** (the owner was asked about `owner@example.com` and said not to grant them now).
-
-First steps after the pause: ask the owner whether and which account becomes platform administrator, then continue with *Unfinished* below.
-
-## State on 29 December 2026
-
-- No half-finished code. Migrations 0001 to 0014 are applied locally and on TEST.
+- No half-finished code. Migrations 0001 to 0015 are applied locally and on TEST.
 - Test results are in TEST_PLAN. TEST holds 84 customers, 292 visits, 2 businesses and 4 users, unchanged by the migrations.
-- TEST runs commit `6aa159e`, Worker version `a23114ea-ddae-404a-a208-9a0df01418c4`. Later commits only change documentation.
-- Point before migration 0014, usable until 5 January 2027: bookmark `00000004-00000000-00005150-602a318a21f28743a98b7b54556df796`. The code of
-  `95fb872` also works without going back in the database.
+- TEST runs commit `6ed5d23`, Worker version `17b2dc42-7179-4a9c-bbe6-518e24377096`. Later commits only change documentation.
+- Point before migration 0015, usable until 6 January 2027: bookmark `00000005-00000002-00005150-48a7e4f5ea84f32223b92b45ed270c64`. The code of
+  `6aa159e` also works without going back in the database.
 - Restore points of the TEST database are kept by Cloudflare for 7 days on the Free plan. Restoring replaces the whole database, so only on the owner's word.
 - Loyalty and the two-step rule are off on TEST until an owner switches them on.
-- To use Platform (prices, resellers) on TEST, one account must be made platform administrator in the database. Nobody is one yet. See DEPLOYMENT.
+- Administrator: the owner makes an own account with a one-time link (`npm run admin -- invite --env test`, valid 72 hours, see DEPLOYMENT). A first link was
+  made on 30 December 2026 and given to the owner only. **Never give administrator rights to a demo account**; the server refuses them too.
 
 ## Unfinished
 
-Nothing is half finished. Useful next, free of charge: bounce handling for a real email provider, a cheaper first count of the reports, asking for
-the password again before an administrator gives someone access to a reseller, and one trial per person.
+Nothing is half finished. Useful next, free of charge: bounce handling for a real email provider, a cheaper first count of the reports, and keeping
+files longer in the browser when static files are deployed the normal way.
 
 Not possible without an outside service or a decision of the owner: modules 4, 5, 6, 12, 14, 15, 16 and 22 for real (simulated under Settings → Upcoming
 features), payment and invoices, real messages.
 
 ## For the owner
 
-1. Sign in on TEST and try the new pages; signed-in pages of the hosted version have not been checked by the developer, who has no access code.
+1. Open the administrator link and set up two-step sign-in. Then sign in on TEST and try the new pages; signed-in pages of the hosted version have not been checked by the developer, who has no access code.
 2. Renew the API token before 5 January 2027 if more deployments are needed. The running demo does not need it.
 3. Native speakers check the Vietnamese, Dutch and Slovak texts, account emails included.
 4. Review the pull request.
@@ -53,7 +47,7 @@ features), payment and invoices, real messages.
 
 1. `git fetch origin develop/revinzo-v1 && git checkout develop/revinzo-v1 && git pull`
 2. `npm install`, then `npm run check`, then `npm run test:e2e` (about 4 minutes). Not at the same time: both use `dist`.
-3. Read CLAUDE.md, KNOWN_ISSUES and ROADMAP, and start with the first unfinished item. A new migration gets number 0015; never edit an older one.
+3. Read CLAUDE.md, KNOWN_ISSUES and ROADMAP, and start with the first unfinished item. A new migration gets number 0016; never edit an older one.
 4. Before a migration on TEST: `npx wrangler d1 time-travel info DB --env test`, then `npx wrangler d1 migrations apply DB --env test --remote`.
 5. Deploying from a cloud session does not touch the secrets. Never print or replace `APP_SECRET` or `TEST_ACCESS_CODE`.
 
