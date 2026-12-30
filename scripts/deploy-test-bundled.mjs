@@ -50,7 +50,9 @@ export default {
     // A missing script must not look like a page.
     if (pathname.startsWith('/assets/') && !Object.hasOwn(files, pathname)) return new Response(null, { status: 404, headers: { 'cache-control': 'no-store' } })
     const file = Object.hasOwn(files, pathname) ? files[pathname] : files['/index.html']
-    const h = new Headers({ 'content-type': file.type, 'cache-control': 'public, max-age=0, must-revalidate', etag: file.etag })
+    // The name of a file in /assets changes with its content, so a browser need not ask again.
+    const keep = pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'public, max-age=0, must-revalidate'
+    const h = new Headers({ 'content-type': file.type, 'cache-control': keep, etag: file.etag })
     for (const [prefix, list] of headers) if (pathname.startsWith(prefix)) for (const [k, v] of list) h.set(k, v)
     // Cloudflare may turn the mark into a weak one when it compresses.
     if ((request.headers.get('if-none-match') ?? '').includes(file.etag)) return new Response(null, { status: 304, headers: h })

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { labIntent, labStart, labStep, type LabAction, type LabState } from '../../src/shared/domain/lab'
+import type { LabAction } from '../../src/shared/domain/lab-schema'
+import { labIntent, labStart, labStep, type LabState } from '../../src/shared/domain/lab'
 
 const play = (actions: LabAction[], from: LabState = labStart()) => actions.reduce((r, a) => labStep(r.state, a), { state: from, sent: 0 } as ReturnType<typeof labStep>)
 const statuses = (s: LabState) => s.bookings.map((b) => b.status)

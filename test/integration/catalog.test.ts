@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers'
 import { afterEach, describe, expect, it } from 'vitest'
-import { addMember, Client, createAdmin, createBusiness, createCustomer, daysFromNow, emailOf, expectCode, linkFor, PASSWORD, signupBody, unique, withTwoStep, type Business } from './helpers'
+import { addMember, addResellerUser, adminProof, Client, createAdmin, createBusiness, createCustomer, daysFromNow, emailOf, expectCode, linkFor, PASSWORD, signupBody, unique, withTwoStep, type Business } from './helpers'
 
 const entries = async (admin: Client) => (await admin.ok('GET', '/platform/plans')).plans as Record<string, never>[]
 const entry = async (admin: Client, plan: string) => (await entries(admin)).find((p) => p.plan === plan)! as unknown as Record<string, unknown> & { revision: number; modules: string[] }
@@ -125,7 +125,24 @@ describe('a subscription', () => {
     // Fourteen whole days after today.
     expect(d.validUntil.slice(0, 10)).toBe(inDays(15))
     expect((await old.owner.ok('GET', '/business/plan')).plan).toBe('pilot')
-    // Another business of the same person starts in the same way.
+    // One person gets one trial, also after closing the business that had it.
+    const next = { name: 'Second', businessType: 'salon', country: 'NL', timezone: 'Europe/Amsterdam', defaultLanguage: 'en' }
+    await young.owner.ok('POST', '/auth/businesses', next)
+    expect(await young.owner.ok('GET', '/business/plan')).toMatchObject({ plan: 'free', trial: false, validUntil: null })
+    await young.owner.ok('POST', '/business/delete', { name: 'Second', password: PASSWORD })
+    await young.owner.ok('POST', '/auth/switch', { tenantId: young.id })
+    const first = (await young.owner.ok('GET', '/auth/me')).business.name as string
+    await young.owner.ok('POST', '/auth/businesses', { ...next, name: 'Third' })
+    const third = (await young.owner.ok('GET', '/auth/me')).business.id as string
+    await young.owner.ok('POST', '/auth/switch', { tenantId: young.id })
+    await young.owner.ok('POST', '/business/delete', { name: first, password: PASSWORD })
+    await young.owner.ok('POST', '/auth/switch', { tenantId: third })
+    await young.owner.ok('POST', '/auth/businesses', { ...next, name: 'Fourth' })
+    expect(await young.owner.ok('GET', '/business/plan')).toMatchObject({ plan: 'free', trial: false })
+    // An owner from before the trials existed still has theirs.
+    await old.owner.ok('POST', '/auth/businesses', next)
+    expect(await old.owner.ok('GET', '/business/plan')).toMatchObject({ plan: 'growth', trial: true })
+    await old.owner.ok('POST', '/auth/switch', { tenantId: old.id })
     expectCode(await old.owner.put('/platform/trial', { plan: null, days: 1 }), 404, 'not_found')
   })
 
@@ -160,7 +177,7 @@ async function createReseller(admin: Client, body: object = {}) {
   const person = await createBusiness('Reseller office')
   await withTwoStep(person)
   const { id } = await admin.ok('POST', '/platform/resellers', { name: `R ${unique()}`, commissionPercent: 20, commissionMonths: 12, ...body })
-  await admin.ok('POST', `/platform/resellers/${id}/users`, { email: await emailOf(person.owner) })
+  expect((await addResellerUser(admin, id, await emailOf(person.owner))).status).toBe(201)
   const { code } = await admin.ok('GET', `/platform/resellers/${id}`)
   return { id: id as string, code: code as string, person, area: () => person.owner.ok('GET', '/reseller') }
 }
@@ -255,14 +272,17 @@ describe('resellers', () => {
     const admin = await createAdmin()
     const r = await createReseller(admin)
     const plain = await createBusiness()
-    await admin.ok('POST', `/platform/resellers/${r.id}/users`, { email: await emailOf(plain.owner) })
+    // A session left open is not enough.
+    expectCode(await admin.post(`/platform/resellers/${r.id}/users`, { email: await emailOf(plain.owner), password: PASSWORD }), 403, 'code_required')
+    expectCode(await admin.post(`/platform/resellers/${r.id}/users`, { ...(await adminProof(admin)), email: await emailOf(plain.owner), password: 'wrong-password' }), 403, 'invalid_credentials')
+    expect((await addResellerUser(admin, r.id, await emailOf(plain.owner))).status).toBe(201)
     expect((await plain.owner.ok('GET', '/auth/me')).reseller).toBe((await r.area()).name)
     expectCode(await plain.owner.get('/reseller'), 403, 'reseller_two_step')
     const users = async () => (await admin.ok('GET', `/platform/resellers/${r.id}`)).users as { id: string; email: string; twoStep: boolean }[]
     const mine = (await users()).find((u) => u.twoStep)!
     expect(await users()).toHaveLength(2)
-    expect((await admin.post(`/platform/resellers/${r.id}/users`, { email: 'nobody.here@example.com' })).body.error.details).toEqual([{ path: 'email', code: 'no_account' }])
-    expectCode(await admin.post(`/platform/resellers/${(await createReseller(admin)).id}/users`, { email: mine.email }), 409, 'reseller_user_taken')
+    expect((await addResellerUser(admin, r.id, 'nobody.here@example.com')).body.error.details).toEqual([{ path: 'email', code: 'no_account' }])
+    expectCode(await addResellerUser(admin, (await createReseller(admin)).id, mine.email), 409, 'reseller_user_taken')
 
     const change = (status: string) => admin.ok('PUT', `/platform/resellers/${r.id}`, { name: 'R', status, commissionPercent: 10, commissionMonths: 6 })
     await change('suspended')
@@ -281,7 +301,7 @@ describe('resellers', () => {
     const { id } = await admin.ok('POST', '/platform/resellers', { name: 'R', commissionPercent: 20, commissionMonths: 12 })
     const b = await createBusiness('Close me')
     const email = await emailOf(b.owner)
-    await admin.ok('POST', `/platform/resellers/${id}/users`, { email })
+    expect((await addResellerUser(admin, id, email)).status).toBe(201)
     await b.owner.ok('POST', '/business/delete', { name: 'Close me', password: PASSWORD })
     expect(await env.DB.prepare('SELECT 1 FROM users WHERE email = ?').bind(email).first()).not.toBeNull()
   })
@@ -300,7 +320,7 @@ describe('strange input for administrators', () => {
       ['POST', `/platform/tenants/${b.id}/plan`, { plan: 'pro', validUntil: null, period: 'year', price: 5, trial: false }],
       ['POST', '/platform/resellers', { name: 'R', status: 'active', commissionPercent: 1, commissionMonths: 1 }],
       ['PUT', `/platform/resellers/${r.id}`, { name: 'R', status: 'active', commissionPercent: 1, commissionMonths: 1 }],
-      ['POST', `/platform/resellers/${r.id}/users`, { email: 'x@example.com' }],
+      ['POST', `/platform/resellers/${r.id}/users`, { email: 'x@example.com', password: 'x', code: '123456' }],
     ]
     const broken: string[] = []
     for (const [method, path, body] of requests) {

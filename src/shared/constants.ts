@@ -61,3 +61,6 @@ export const COUNTRY_CODES = Object.keys(COUNTRIES) as [Country, ...Country[]]
 
 export const DAY_MS = 86_400_000
 export const HOUR_MS = 3_600_000
+
+/** Shortest password of a platform administrator. They reach every business, so theirs is longer. */
+export const ADMIN_PASSWORD_MIN = 14

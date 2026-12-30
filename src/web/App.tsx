@@ -15,6 +15,7 @@ const ForgotPasswordPage = emailPage('ForgotPasswordPage')
 const ResetPasswordPage = emailPage('ResetPasswordPage')
 const VerifyEmailPage = emailPage('VerifyEmailPage')
 const LostCodePage = emailPage('LostCodePage')
+const AdminSetupPage = emailPage('AdminSetupPage')
 const RecoverPage = emailPage('RecoverPage')
 const MailboxPage = emailPage('MailboxPage')
 const TestAccessPage = emailPage('TestAccessPage')
@@ -49,6 +50,9 @@ const SettingsPage = lazy(() => import('./pages/SettingsPages').then((m) => ({ d
 const TwoStepNeededPage = lazy(() => import('./pages/SecurityPage').then((m) => ({ default: m.TwoStepNeededPage })))
 const ResellerPage = lazy(() => import('./pages/ResellerPage').then((m) => ({ default: m.ResellerPage })))
 const PlatformPage = lazy(() => import('./pages/PlatformPage').then((m) => ({ default: m.PlatformPage })))
+
+// The page most visits start with comes along while the session is still being asked for.
+if (location.pathname === '/') void import('./pages/OverviewPage').catch(() => undefined)
 
 const Loading = () => {
   const { t } = useI18n()
@@ -146,6 +150,7 @@ const router = createBrowserRouter([
           { path: '/verify-email/:token', element: <VerifyEmailPage /> },
           { path: '/lost-code', element: <LostCodePage /> },
           { path: '/recover/:token', element: <RecoverPage /> },
+          { path: '/admin-setup', element: <AdminSetupPage /> },
           { path: '/mailbox', element: <MailboxPage /> },
         ],
       },

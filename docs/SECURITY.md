@@ -9,16 +9,17 @@ independent party. No certification or legal compliance is claimed. **Get an ind
 | --- | --- |
 | Tenant isolation | Tenant id only from the session; membership checked on every request; composite foreign keys; other tenants' ids give 404 |
 | Roles | A permission on every business route; the last owner cannot be removed; platform administrators have no route to customer data |
-| Passwords | scrypt (N 16384, r 8, p 5), 10 characters or more; equal answer for unknown accounts |
+| Passwords | scrypt (N 16384, r 8, p 5), 10 characters or more, 14 for platform administrators; equal answer for unknown accounts |
 | Email links | Random, stored only as a hash, work once. Sign-up and confirmation 24 hours, new password 30 minutes. A newer link replaces the older one |
 | Known addresses | Sign-up and password reset answer the same for every address; the difference is only in the email, which leaves after the answer |
 | New password | Ends every session and all open links, tells the owner by email, and still asks for a code when two-step sign-in is on |
-| Sessions | Random token, stored only as a hash; `__Host-`, HttpOnly, Secure, SameSite=Lax; 7 days idle, 30 days in total; revoked on password change |
+| Sessions | Random token, stored only as a hash; `__Host-`, HttpOnly, Secure, SameSite=Lax; 7 days idle, 30 days in total, 12 hours in total for platform administrators; revoked on password change |
 | Two-step sign-in | Mandatory for platform administrators, optional for others. Authenticator app (RFC 6238); secret encrypted with a key from `APP_SECRET`; each code works once; 8 single-use recovery codes, stored as hashes. Also asked when accepting an invitation. Needs a confirmed address |
+| Platform administrators | Made only with a one-time link from `scripts/admin.mjs`, which needs the rights of the database. Always a new account, never an existing one. The link works once for 72 hours; only its hash is stored; the secret stands after the `#` and so reaches no log. Demo addresses (`example.com` and the like) never have these rights on a hosted environment, whatever the database says |
 | Lost second step | Password, mailbox and 3 days of waiting; signing in with a code cancels it. Not available to platform administrators |
 | Unconfirmed address | Cannot do what only an owner may do: export, delete, approve, manage the team |
 | Consent | Offers by email need confirmation from the mailbox (setting, on by default). After an opt-out this is always required, and the team cannot bypass it. SMS and WhatsApp can only be switched on again through a link delivered to that number |
-| Sensitive changes | Two-step settings and deleting a business ask for the password again, and for a code when two-step is on |
+| Sensitive changes | Two-step settings, deleting a business and giving someone access to a reseller ask for the password again, and for a code when two-step is on |
 | CSRF | Origin check and a token on every signed-in write |
 | XSS | React escaping, no raw HTML, only http(s) links, strict Content-Security-Policy without inline code |
 | SQL injection | Bound values everywhere; only constants of our own are interpolated |
@@ -102,6 +103,17 @@ Done by the developer (an AI). It is not an independent review.
 - Limits of customers and members are now also enforced inside the database, tried with 12 requests at the same moment.
 - 16 kinds of strange input in every field of the new administrator routes: no server error.
 - Accepted: whoever has a reseller link can read the name of the reseller.
+
+Done by the developer (an AI). It is not an independent review.
+
+## Review of 30 December 2026: administrator account
+
+- An administrator chooses the password alone; nobody else, the developer included, ever sees it. The access code of TEST is needed as well as the link.
+- Tried in tests: the link used twice at once, an old link, a link replaced by a newer one, an address that has an account, a demo address, a short
+  password, a demo account marked as administrator in the database.
+- An administrator may set up two-step sign-in without a confirmed address, because the link was handed over by the owner of the database.
+- The list of businesses as CSV holds plans and prices, no people. Formulas in names are defused, and each download is logged.
+- One free trial per person, kept with the account. Someone with several email addresses can still get several.
 
 Done by the developer (an AI). It is not an independent review.
 

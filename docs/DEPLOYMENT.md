@@ -1,7 +1,7 @@
 # Deployment
 
 **TEST runs on the Cloudflare Free plan as a demo since 29 December 2026:** <https://revinzo-test.revinzo.workers.dev>, in the separate account
-`REVINZO-TEST`. Database `revinzo-test-db` (Western Europe), migrations 0001 to 0014, invented demo data. PRODUCTION does not exist.
+`REVINZO-TEST`. Database `revinzo-test-db` (Western Europe), migrations 0001 to 0015, invented demo data. PRODUCTION does not exist.
 
 **The owner has set `TEST_ACCESS_CODE`.** To change it, open the Worker `revinzo-test` in the Cloudflare dashboard: *Settings*, *Variables and
 Secrets*, at least 16 characters.
@@ -94,12 +94,15 @@ invited finds the link to confirm the address inside the app. Links for a new pa
 npx wrangler d1 execute DB --env test --remote --command "SELECT recipient, subject, body FROM mock_emails ORDER BY created_at DESC LIMIT 5"
 ```
 
-Appoint the first platform administrator by hand (fill in the address). That person sets up two-step sign-in at `/platform` and can then read
-the simulated mailbox there:
+Make the first platform administrator with a one-time link. The person opens it, enters the access code, chooses address and password, and sets up
+two-step sign-in. After that they reach `/platform`, with prices, resellers and the simulated mailbox. Demo accounts never get these rights on a hosted environment.
 
 ```bash
-npx wrangler d1 execute DB --env test --remote --command "UPDATE users SET is_platform_admin = 1 WHERE email = 'ADDRESS'"
+npm run admin -- invite --env test
 ```
+
+`npm run admin -- list --env test` shows who has the rights; `npm run admin -- revoke ADDRESS --env test` takes them away and signs the person out. A new
+link ends the older one. In a cloud session, `npx wrangler` in the script uses the same credentials as every other command there.
 
 Then check `/api/health`, sign out and in, a simulated campaign, unsubscribing, and stopping and resuming. In the Cloudflare dashboard, look
 at the processor time of signing in and of the schedule. A new `TEST_ACCESS_CODE` ends the access of all testers at once.
@@ -133,7 +136,7 @@ own secret.
 
 ## Going back
 
-- **Code:** `npx wrangler rollback --env <env>`. The version before migration 0014 also works with the database after it (tested locally).
+- **Code:** `npx wrangler rollback --env <env>`. The version before migration 0015 also works with the database after it (tested locally).
 - **Database:** migrations only go forward. Note the time before each migration; D1 Time Travel can restore to that minute, and
   loses everything written after it.
 - **Copy:** `npx wrangler d1 export DB --env <env> --remote --output backup.sql`. It blocks the database while it runs and holds personal data:

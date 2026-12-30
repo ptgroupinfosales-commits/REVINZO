@@ -16,6 +16,8 @@ interface I18n {
   /** Euro from cents; whole amounts without decimals. */
   money: (cents: number) => string
   date: (iso: string, timezone?: string) => string
+  /** From \"2026-12\". */
+  month: (key: string) => string
   dateTime: (iso: string, timezone?: string) => string
 }
 
@@ -77,6 +79,7 @@ export function I18nProvider({ initial, children }: { initial: { language: Langu
         return new Intl.NumberFormat(LOCALES[language], { style: 'currency', currency: CURRENCY, minimumFractionDigits: digits, maximumFractionDigits: digits }).format(cents / 100)
       },
       date: (iso, timeZone) => new Intl.DateTimeFormat(LOCALES[language], { dateStyle: 'medium', timeZone }).format(new Date(iso)),
+      month: (key) => new Intl.DateTimeFormat(LOCALES[language], { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${key}-15T12:00:00Z`)),
       dateTime: (iso, timeZone) => new Intl.DateTimeFormat(LOCALES[language], { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(new Date(iso)),
     }
   }, [language, dict, setLanguage])

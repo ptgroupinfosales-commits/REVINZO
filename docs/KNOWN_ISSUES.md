@@ -21,7 +21,8 @@
 - In TEST the customer pages (QR, unsubscribe, preferences) also need the access code. Outside TEST they do not.
 - Merging customers cannot be undone. Two profiles that both come from the booking system cannot be merged here.
 - When merged profiles have different contact details, only those of the kept profile remain.
-- A platform administrator who loses the phone and the recovery codes needs another administrator, or help by hand in the database.
+- A platform administrator who loses the phone and the recovery codes needs help from whoever runs the database: take the rights away and make a new link
+  (`npm run admin`, see DEPLOYMENT).
 - Consent for offers by email waits until the customer opens the link; at most 3 requests per address in 7 days and 40 per business per day.
 - Signing up must be finished within 24 hours, with the password chosen at the start.
 - One service per visit.
@@ -29,6 +30,8 @@
 - The first business you sign in to is your oldest one.
 - Someone can block an account for 15 minutes with ten wrong passwords.
 - Light theme only.
+- When static files are deployed the normal way (not the bundled way that TEST uses), the browser asks again for every file. Before keeping them longer, a
+  missing file must answer "not found" there too; now it answers with the start page.
 - When a business requires two-step sign-in, someone who came through an invitation must confirm their email address first. On TEST the simulated
   email is shown to that person in the app.
 - Security events are shown in the app. No message is sent about them.

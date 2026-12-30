@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { isBuilt } from '../../shared/modules'
 import { ENDING_DAYS, LIMIT_KEYS, PLAN_KEYS, type Period, type PlanKey, type PlanLimits } from '../../shared/plans'
-import { lastDay, toCents, toEuro, usePrice } from '../components/plans'
+import { addPeriod, lastDay, toCents, toEuro, usePrice } from '../components/plans'
 import { Logo, SignOut } from '../components/Shell'
 import { Badge, Button, Card, Check, Confirm, ErrorNotice, Load, Notice, PageHead, SelectField, Tabs, TextField } from '../components/ui'
 import { api } from '../lib/api'
@@ -157,7 +157,14 @@ function PlatformBusinesses() {
                   </div>
                 </div>
               )}
-              <Card title={t('platform.businesses', { n: d.total })}>
+              <Card
+                title={t('platform.businesses', { n: d.total })}
+                action={
+                  <a className="btn btn-secondary" href="/api/platform/export.csv" download>
+                    {t('platform.export')}
+                  </a>
+                }
+              >
                 <p className="hint">{t('platform.hint')}</p>
                 <div className="filters">
                   <TextField
@@ -301,6 +308,13 @@ function TenantPlan({ b, limits, onChange }: { b: PlatformTenant; limits: Platfo
             </div>
           )}
         </>
+      )}
+      {paid && !trial && (
+        <div className="actions">
+          <Button variant="secondary" onClick={() => setUntil(addPeriod(until, period))}>
+            {t(period === 'year' ? 'platform.extendYear' : 'platform.extendMonth')}
+          </Button>
+        </div>
       )}
       {over.length > 0 && <Notice tone="warn">{t('platform.over', { what: over.map((k) => `${t(`plan.limit.${k}`)} (${number(limit![k]!)})`).join(', ') })}</Notice>}
       <p className="hint">{t('platform.planHint')}</p>

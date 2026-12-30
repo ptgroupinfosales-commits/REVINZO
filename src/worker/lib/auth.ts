@@ -12,6 +12,12 @@ import { ApiError } from './errors'
 const ABSOLUTE_DAYS = 30
 export const IDLE_DAYS = 7
 export const DAY = 86_400_000
+/** Administrators sign in again after this, whatever they did meanwhile. */
+const ADMIN_HOURS = 12
+/** Addresses that belong to nobody. The demo accounts use them, with a password that is public. */
+const DEMO_ADDRESS = /@(.+\.)?(example\.(com|net|org)|example|test|invalid|localhost)$/
+/** Such an account never gets the rights of an administrator on a hosted environment, whatever the database says. */
+export const mayBeAdmin = (env: Env, email: string): boolean => env.APP_ENV === 'local' || !DEMO_ADDRESS.test(email)
 
 const isLocal = (c: Context<AppContext>) => c.env.APP_ENV === 'local'
 /** The __Host- prefix stops sibling subdomains from planting a cookie; it needs HTTPS. */
@@ -76,9 +82,9 @@ export const requireUser: MiddlewareHandler<AppContext> = async (c, next) => {
   const row = await c.env.DB.prepare(
     `SELECT s.user_id, s.tenant_id, s.csrf_token, s.last_seen_at, u.email, u.name, u.language, u.is_platform_admin, u.totp_enabled_at IS NOT NULL AS two_step, u.email_verified_at IS NOT NULL AS email_verified
      FROM sessions s JOIN users u ON u.id = s.user_id
-     WHERE s.token_hash = ? AND s.expires_at > ? AND s.last_seen_at > ?`,
+     WHERE s.token_hash = ? AND s.expires_at > ? AND s.last_seen_at > ? AND (u.is_platform_admin = 0 OR s.created_at > ?)`,
   )
-    .bind(tokenHash, new Date(t).toISOString(), new Date(t - IDLE_DAYS * DAY).toISOString())
+    .bind(tokenHash, new Date(t).toISOString(), new Date(t - IDLE_DAYS * DAY).toISOString(), new Date(t - ADMIN_HOURS * 3_600_000).toISOString())
     .first<SessionRow>()
   if (!row) throw new ApiError(401, 'not_signed_in')
 
@@ -98,7 +104,7 @@ export const requireUser: MiddlewareHandler<AppContext> = async (c, next) => {
     email: row.email,
     name: row.name,
     language: row.language,
-    isPlatformAdmin: row.is_platform_admin === 1,
+    isPlatformAdmin: row.is_platform_admin === 1 && mayBeAdmin(c.env, row.email),
     twoStep: row.two_step === 1,
     emailVerified: row.email_verified === 1,
   })

@@ -1,11 +1,14 @@
 import { expect, test } from '@playwright/test'
-import { api, mailLink, newBusiness, PASSWORD, twoStep, unique } from './helpers'
+// @ts-expect-error a plain script without types
+import { invitation } from '../scripts/admin.mjs'
+import { totpCode } from '../src/worker/lib/totp'
+import { api, mailLink, newBusiness, ORIGIN, PASSWORD, sql, twoStep, unique } from './helpers'
 
 test('an administrator changes a price, adds a reseller, and the reseller brings a business', async ({ page, browser }) => {
   const person = await browser.newPage()
   const { email } = await newBusiness(person, 'Office')
   const admin = await newBusiness(page, 'PT')
-  await twoStep(page, { email: admin.email, admin: true })
+  const [recoveryCode] = await twoStep(page, { email: admin.email, admin: true })
 
   await page.goto('/platform/plans')
   await expect(page.getByText('Provisional prices for this test')).toBeVisible()
@@ -24,8 +27,19 @@ test('an administrator changes a price, adds a reseller, and the reseller brings
   await page.getByLabel('Name of the reseller').fill(name)
   await page.getByRole('button', { name: 'Add', exact: true }).click()
   await page.getByRole('button', { name: `Manage: ${name}` }).click()
+  // An address without an account is named at its field.
+  const add = page.getByRole('listitem').filter({ hasText: name }).getByRole('button', { name: 'Add', exact: true })
+  const confirm = async (code: string) => {
+    await add.click()
+    await page.getByRole('dialog').getByLabel('Password').fill(PASSWORD)
+    await page.getByRole('dialog').getByLabel('Code').fill(code)
+    await page.getByRole('dialog').getByRole('button', { name: 'Add', exact: true }).click()
+  }
+  await page.getByLabel('Email').fill('nobody@example.com')
+  await confirm(recoveryCode!)
+  await expect(page.getByText('There is no account')).toBeVisible()
   await page.getByLabel('Email').fill(email)
-  await page.getByRole('listitem').filter({ hasText: name }).getByRole('button', { name: 'Add', exact: true }).click()
+  await confirm(recoveryCode!)
   await expect(page.getByText('Two-step sign-in is off')).toBeVisible()
 
   // The reseller cannot see anything before two-step sign-in is on.
@@ -64,6 +78,33 @@ test('an administrator changes a price, adds a reseller, and the reseller brings
   await expect(guest.getByText('Does a reseller help you?')).toBeVisible()
   await person.reload()
   await expect(person.getByText('No businesses yet.')).toBeVisible()
+})
+
+test('the first administrator makes an account with the link, sets up two-step sign-in and gets to work', async ({ page }) => {
+  const { link, sql: store } = invitation(ORIGIN) as { link: string; sql: string }
+  await sql(store)
+  await page.goto('/admin-setup')
+  await expect(page.getByText('This link is no longer valid')).toBeVisible()
+  await page.goto(link)
+  await page.reload()
+  await page.getByLabel('Your name').fill('Ada')
+  await page.getByLabel('Email').fill(`ada-${unique()}@example.com`)
+  await page.getByLabel('Password').fill('four-words-in-a-row')
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(page.getByText('Platform administrators need two-step sign-in.')).toBeVisible()
+  // The secret is gone from the address bar.
+  expect(page.url()).toBe(`${ORIGIN}/platform`)
+  await page.getByRole('button', { name: 'Set up' }).click()
+  await page.getByRole('dialog').getByLabel('Password').fill('four-words-in-a-row')
+  await page.getByRole('dialog').getByRole('button', { name: 'Set up' }).click()
+  const secret = (await page.locator('form code').innerText()).trim()
+  await page.getByLabel('Code', { exact: true }).fill(await totpCode(secret, Math.floor(Date.now() / 30_000)))
+  await page.getByRole('button', { name: 'Turn on' }).click()
+  await page.getByRole('button', { name: 'I saved the codes' }).click()
+  await expect(page.getByRole('link', { name: 'Plans and prices' })).toBeVisible()
+  const download = page.waitForEvent('download')
+  await page.getByRole('link', { name: 'Download list (CSV)' }).click()
+  expect((await download).suggestedFilename()).toBe('revinzo-businesses.csv')
 })
 
 test('a trial with a last day shows on the first page of the business', async ({ page, browser }) => {

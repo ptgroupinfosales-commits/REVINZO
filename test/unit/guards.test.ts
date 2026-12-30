@@ -2,6 +2,8 @@ import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 // @ts-expect-error a plain script without types
+import { invitation, revocation } from '../../scripts/admin.mjs'
+// @ts-expect-error a plain script without types
 import { configProblems, foreign } from '../../scripts/check-test-env.mjs'
 
 const read = (dir: string): { file: string; text: string }[] =>
@@ -60,6 +62,25 @@ describe('the source code', () => {
     }
     // Names of services and staff: every member of the business needs them to record a visit.
     expect(open).toEqual(['business.ts get /catalog'])
+  })
+})
+
+describe('the script for the first administrator', () => {
+  it('stores only the hash of a long random link and ends the older ones', () => {
+    const [a, b] = [invitation('https://test.example.com', 0), invitation('https://test.example.com', 0)]
+    const token = a.link.split('/admin-setup#')[1]!
+    expect(token).toMatch(/^[\w-]{43}$/)
+    expect(b.link).not.toBe(a.link)
+    expect(a.sql).not.toContain(token)
+    expect(a.sql).toMatch(/^DELETE FROM admin_invites; INSERT .*'[0-9a-f]{64}', '1970-01-01T00:00:00.000Z', '1970-01-04T00:00:00.000Z'\)$/)
+  })
+  it('takes an address only when it cannot change the statement', () => {
+    expect(revocation(' Boss@Example.com ')).toContain("email = 'boss@example.com'")
+    for (const bad of [undefined, '', 'boss', "a'b@c.de", "x@y.z' OR 1=1", 'a@b.c;d']) expect(() => revocation(bad)).toThrow('Give the address')
+  })
+  it('is the only way to become administrator', () => {
+    const writes = read('src/worker').flatMap(({ file, text }) => [...text.matchAll(/(INSERT INTO users[^`]*is_platform_admin|SET[^`;']*is_platform_admin)/g)].map(() => file))
+    expect(writes).toEqual(['routes/auth.ts'])
   })
 })
 

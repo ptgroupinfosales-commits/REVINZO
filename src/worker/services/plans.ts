@@ -65,12 +65,19 @@ export function toSubscription(row: Row | null | undefined): Subscription {
 }
 export const loadSubscription = async (env: Env, tenantId: string): Promise<Subscription> => toSubscription(await subscriptionStatement(env, tenantId).first<Row>())
 
-/** What a new business starts with, when an administrator chose a trial. Runs in the same batch as the business. */
-export const trialStatement = (env: Env, tenantId: string, at: string) =>
+/**
+ * What a new business starts with, when an administrator chose a trial. Runs in the same batch as the business.
+ * One person gets one trial: their next business starts on the free plan.
+ */
+export const trialStatements = (env: Env, tenantId: string, userId: string, at: string) => [
   env.DB.prepare(
     `INSERT INTO subscriptions (tenant_id, plan, valid_until, price, trial, updated_at)
-     SELECT ?1, trial_plan, strftime('%Y-%m-%dT00:00:00.000Z', ?2, '+' || (trial_days + 1) || ' days'), 0, 1, ?2 FROM platform_state WHERE id = 1 AND trial_plan IS NOT NULL`,
-  ).bind(tenantId, at)
+     SELECT ?1, CASE WHEN u.trial_at IS NULL THEN p.trial_plan ELSE 'free' END,
+       CASE WHEN u.trial_at IS NULL THEN strftime('%Y-%m-%dT00:00:00.000Z', ?2, '+' || (p.trial_days + 1) || ' days') END, 0, u.trial_at IS NULL, ?2
+     FROM platform_state p JOIN users u ON u.id = ?3 WHERE p.id = 1 AND p.trial_plan IS NOT NULL`,
+  ).bind(tenantId, at, userId),
+  env.DB.prepare('UPDATE users SET trial_at = ?1 WHERE id = ?2 AND trial_at IS NULL AND EXISTS (SELECT 1 FROM subscriptions WHERE tenant_id = ?3 AND trial = 1)').bind(at, userId, tenantId),
+]
 
 /** A trigger refuses what is over the limit even when two people save at the same moment (migration 0014). */
 export const limitError = (error: unknown): ApiError | null => {
@@ -115,7 +122,7 @@ export const countMonthStatement = (env: Env, tenantId: string, now: Date, sent:
 /** What the plan allows, how much of it is used, and what else there is. Totals only. */
 export async function planView(env: Env, tenantId: string) {
   const now = new Date()
-  const [row, used, catalog, reseller] = (await env.DB.batch([
+  const [row, used, catalog, reseller, months] = (await env.DB.batch([
     subscriptionStatement(env, tenantId),
     env.DB.prepare(
       `SELECT COALESCE((SELECT customers FROM data_versions WHERE tenant_id = ?1), 0) AS customers, (SELECT COUNT(*) FROM memberships WHERE tenant_id = ?1) AS members,
@@ -123,7 +130,8 @@ export async function planView(env: Env, tenantId: string) {
     ).bind(tenantId, monthOf(now)),
     catalogStatement(env),
     env.DB.prepare('SELECT r.name FROM reseller_businesses b JOIN resellers r ON r.id = b.reseller_id WHERE b.tenant_id = ? AND b.left_at IS NULL').bind(tenantId),
-  ])) as [D1Result<Row>, D1Result<{ customers: number; members: number; messagesPerMonth: number }>, D1Result<CatalogRow>, D1Result<{ name: string }>]
+    env.DB.prepare('SELECT month, messages FROM usage_months WHERE tenant_id = ? AND month < ? ORDER BY month DESC LIMIT 6').bind(tenantId, monthOf(now)),
+  ])) as [D1Result<Row>, D1Result<{ customers: number; members: number; messagesPerMonth: number }>, D1Result<CatalogRow>, D1Result<{ name: string }>, D1Result<{ month: string; messages: number }>]
   const { key, plan, ...rest } = toSubscription(row.results[0])
   return {
     plan: key,
@@ -133,5 +141,7 @@ export async function planView(env: Env, tenantId: string) {
     // The present plan stays visible when it is no longer offered.
     plans: catalog.results.map(toEntry).filter((p) => p.offered || p.plan === key),
     reseller: reseller.results[0]?.name ?? null,
+    /** Before this month, newest first. Months without messages have no row. */
+    months: months.results,
   }
 }

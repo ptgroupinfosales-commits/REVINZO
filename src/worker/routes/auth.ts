@@ -2,12 +2,12 @@ import { Hono, type Context } from 'hono'
 import { routePath } from 'hono/route'
 import { normalizeEmail } from '../../shared/domain/phone'
 import { ROLE_PERMISSIONS } from '../../shared/permissions'
-import { acceptInviteSchema, businessSchema, forgotSchema, linkPasswordSchema, linkSchema, loginSchema, passwordChangeSchema, passwordSchema, pendingSignupSchema, reauthSchema, resetSchema, signupSchema, totpEnableSchema } from '../../shared/schemas'
-import { DAY_MS, LOCALES, type Language, type Role } from '../../shared/constants'
+import { acceptInviteSchema, adminSetupSchema, businessSchema, forgotSchema, linkPasswordSchema, linkSchema, loginSchema, passwordChangeSchema, passwordSchema, pendingSignupSchema, reauthSchema, resetSchema, signupSchema, totpEnableSchema } from '../../shared/schemas'
+import { ADMIN_PASSWORD_MIN, DAY_MS, LOCALES, type Language, type Role } from '../../shared/constants'
 import { sendSystemEmail } from '../email/system-email'
 import type { AppContext, Env } from '../env'
 import { auditStatement } from '../lib/audit'
-import { DAY, endSession, IDLE_DAYS, loadModules, loadTenant, requireUser, startSession } from '../lib/auth'
+import { DAY, endSession, IDLE_DAYS, loadModules, loadTenant, mayBeAdmin, requireUser, startSession } from '../lib/auth'
 import { hashPassword, newId, randomToken, sha256, verifyPassword } from '../lib/crypto'
 import { ApiError } from '../lib/errors'
 import { log } from '../lib/log'
@@ -98,6 +98,39 @@ auth.post('/signup/confirm', async (c) => {
   await startSession(c, userId, tenantId)
   return c.json({ ok: true }, 201)
 })
+
+/**
+ * The administrator makes their own account, so nobody else ever knows the password. The link comes from `scripts/admin.mjs`.
+ * Always a new account: one that others already use can never be turned into an administrator this way.
+ */
+auth.post('/admin-setup', async (c) => {
+  await limitByIp(c, 'admin-setup', 10, 900)
+  const b = await readBody(c, adminSetupSchema)
+  const hash = await sha256(b.token)
+  const db = c.env.DB
+  const at = new Date().toISOString()
+  const open = 'EXISTS (SELECT 1 FROM admin_invites WHERE token_hash = ?1 AND expires_at > ?2)'
+  if (!(await db.prepare(`SELECT ${open} AS ok`).bind(hash, at).first<number>('ok'))) throw new ApiError(404, 'link_invalid')
+  const email = normalizeEmail(b.email)
+  if (!email) throw badEmail()
+  if (!mayBeAdmin(c.env, email)) throw new ApiError(422, 'validation_failed', [{ path: 'email', code: 'demo_address' }])
+  if (await db.prepare('SELECT 1 FROM users WHERE email = ?').bind(email).first()) throw new ApiError(422, 'validation_failed', [{ path: 'email', code: 'needs_new_account' }])
+  const userId = newId()
+  // Checked again here, so the link makes one account even when used twice at the same time.
+  const [made] = await db.batch([
+    db.prepare(`INSERT INTO users (id, email, name, password_hash, language, is_platform_admin, created_at, updated_at) SELECT ?3, ?4, ?5, ?6, ?7, 1, ?2, ?2 WHERE ${open}`)
+      .bind(hash, at, userId, email, b.name, await hashPassword(b.password), b.language),
+    db.prepare(`INSERT INTO audit_logs (id, tenant_id, actor_user_id, actor_type, action, metadata, created_at) SELECT ?, NULL, ?, 'platform_admin', 'platform.admin_created', '{}', ? WHERE changes() = 1`).bind(newId(), userId, at),
+    db.prepare('DELETE FROM admin_invites WHERE token_hash = ?').bind(hash),
+  ])
+  if (made!.meta.changes === 0) throw new ApiError(404, 'link_invalid')
+  await startSession(c, userId, null)
+  return c.json({ ok: true }, 201)
+})
+
+const checkAdminPassword = (isAdmin: boolean, password: string, path: string) => {
+  if (isAdmin && password.length < ADMIN_PASSWORD_MIN) throw new ApiError(422, 'validation_failed', [{ path, code: 'admin_password' }])
+}
 
 auth.post('/login', async (c) => {
   const body = await readBody(c, loginSchema)
@@ -224,6 +257,7 @@ auth.post('/switch', requireUser, async (c) => {
 auth.post('/password', requireUser, async (c) => {
   const body = await readBody(c, passwordChangeSchema)
   const user = c.get('user')
+  checkAdminPassword(user.isPlatformAdmin, body.next, 'next')
   await rateLimit(c, 'password', user.id, 10, 900)
   const row = await c.env.DB.prepare('SELECT password_hash FROM users WHERE id = ?').bind(user.id).first<{ password_hash: string }>()
   if (!(await verifyPassword(body.current, row?.password_hash ?? null))) throw new ApiError(403, 'invalid_credentials')
@@ -260,6 +294,7 @@ auth.post('/password/reset', async (c) => {
   await limitByIp(c, 'login-ip', 30, 900)
   const body = await readBody(c, resetSchema)
   const { hash, account } = await findLink(c.env, body.token, 'reset_password')
+  checkAdminPassword(account.is_platform_admin === 1, body.password, 'password')
   if (account.totp_enabled_at) {
     if (!body.code) throw new ApiError(401, 'code_required')
     await rateLimit(c, 'two-step', account.id, 10, 900)
@@ -389,7 +424,8 @@ auth.post('/two-step/setup', requireUser, async (c) => {
   const body = await readBody(c, reauthSchema)
   const user = c.get('user')
   // Otherwise someone could make an account for another person's address and lock that person out with a second step.
-  if (!user.emailVerified) throw new ApiError(403, 'email_not_verified')
+  // An administrator got a link from the owner of the database, and cannot do anything before this step.
+  if (!user.emailVerified && !user.isPlatformAdmin) throw new ApiError(403, 'email_not_verified')
   await rateLimit(c, 'password', user.id, 10, 900)
   const account = await getAccount(c.env, user.id)
   if (account.totp_enabled_at) throw new ApiError(409, 'two_step_already_on')

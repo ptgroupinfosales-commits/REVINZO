@@ -59,9 +59,14 @@ export async function dueCustomer(page: Page, serviceId: string, firstName: stri
 /** Turns on two-step sign-in, and appoints the person in the database when they run the platform. */
 export async function twoStep(page: Page, { email, admin = false }: { email: string; admin?: boolean }) {
   const { secret } = await api<{ secret: string }>(page, 'POST', '/auth/two-step/setup', { password: PASSWORD })
-  await api(page, 'POST', '/auth/two-step/enable', { code: await totpCode(secret, Math.floor(Date.now() / 30_000)) })
-  if (!admin) return
-  const args = ['wrangler', 'd1', 'execute', 'DB', '--local', '--persist-to', '.wrangler/e2e-state', '--command', `UPDATE users SET is_platform_admin = 1 WHERE email = '${email}'`]
+  const { recoveryCodes } = await api<{ recoveryCodes: string[] }>(page, 'POST', '/auth/two-step/enable', { code: await totpCode(secret, Math.floor(Date.now() / 30_000)) })
+  if (admin) await sql(`UPDATE users SET is_platform_admin = 1 WHERE email = '${email}'`)
+  return recoveryCodes
+}
+
+/** Straight into the database of this run. */
+export async function sql(command: string) {
+  const args = ['wrangler', 'd1', 'execute', 'DB', '--local', '--persist-to', '.wrangler/e2e-state', '--command', command]
   // The running server can hold the database for a moment.
   await expect(() => void execFileSync('npx', args, { stdio: 'ignore' })).toPass({ timeout: 15_000 })
 }

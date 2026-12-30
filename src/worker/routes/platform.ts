@@ -2,8 +2,9 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import { DAY_MS } from '../../shared/constants'
 import { isBuilt, MODULES, moduleDef, moduleInfo, type ModuleKey } from '../../shared/modules'
-import { currentPlan, ENDING_DAYS, missingModules, PLAN_MODULES, CATALOG_PLANS } from '../../shared/plans'
-import { planEntrySchema, resellerSchema, setPlanSchema, trialSchema } from '../../shared/schemas'
+import { currentPlan, ENDING_DAYS, missingModules, PLAN_MODULES, CATALOG_PLANS, type PlanKey } from '../../shared/plans'
+import { planEntrySchema, reauthSchema, resellerSchema, setPlanSchema, trialSchema } from '../../shared/schemas'
+import { toCsv } from '../../shared/domain/csv'
 import { normalizeEmail } from '../../shared/domain/phone'
 import { readMailbox } from '../email/mock-transport'
 import { emailTransport } from '../email/system-email'
@@ -12,7 +13,9 @@ import { auditStatement } from '../lib/audit'
 import { loadModules, loadTenant, requirePlatformAdmin } from '../lib/auth'
 import { newId, randomToken } from '../lib/crypto'
 import { ApiError, notFound } from '../lib/errors'
+import { rateLimit } from '../lib/rate-limit'
 import { readBody } from '../lib/util'
+import { reauthenticate } from '../services/account'
 import { loadCatalog, loadSubscription } from '../services/plans'
 import { resellerBusinesses } from '../services/resellers'
 
@@ -65,6 +68,29 @@ platform.get('/', async (c) => {
     // `plan` is what counts today; `chosenPlan` differs when that one has ended.
     tenants: (tenants!.results as Row[]).map((t) => ({ ...t, sendingPaused: t.sendingPaused === 1, trial: t.trial === 1, plan: currentPlan(t.plan, t.validUntil, now), chosenPlan: t.plan })),
   })
+})
+
+/** For bookkeeping outside the app: agreed prices, nothing about customers. */
+platform.get('/export.csv', async (c) => {
+  const now = new Date().toISOString()
+  type Row = { name: string; country: string; status: string; plan: PlanKey | null; trial: number | null; price: number | null; period: string | null; until: string | null; since: string; reseller: string | null }
+  const { results } = await c.env.DB.prepare(
+    `SELECT t.name, t.country, t.status, s.plan, s.trial, s.price, s.period, s.valid_until AS until, t.created_at AS since,
+       (SELECT r.name FROM reseller_businesses b JOIN resellers r ON r.id = b.reseller_id WHERE b.tenant_id = t.id AND b.left_at IS NULL) AS reseller
+     FROM tenants t LEFT JOIN subscriptions s ON s.tenant_id = t.id ORDER BY t.name COLLATE NOCASE, t.id LIMIT 10000`,
+  ).all<Row>()
+  const csv = toCsv([
+    ['business', 'country', 'status', 'plan', 'trial', 'price_eur', 'period', 'last_day', 'since', 'reseller'],
+    ...results.map((r) => {
+      const plan = currentPlan(r.plan, r.until, now)
+      // An ended plan costs nothing any more.
+      const price = plan === r.plan ? r.price : null
+      const lastDay = r.until && new Date(Date.parse(r.until) - DAY_MS).toISOString().slice(0, 10)
+      return [r.name, r.country, r.status, plan, plan === r.plan && r.trial === 1 ? 'yes' : 'no', price === null ? '' : (price / 100).toFixed(2), price ? r.period : '', lastDay, r.since.slice(0, 10), r.reseller]
+    }),
+  ])
+  await auditStatement(c.env.DB, { tenantId: null, actorId: c.get('user').id, actorType: 'platform_admin', action: 'platform.exported', metadata: { rows: results.length } }).run()
+  return c.body('\uFEFF' + csv, 200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="revinzo-businesses.csv"' })
 })
 
 /** What administrators did, and businesses that were closed. Never what happened inside a business. */
@@ -223,10 +249,15 @@ platform.post('/resellers/:id/code', async (c) => {
 })
 /** Only an account that exists and has a confirmed address. */
 platform.post('/resellers/:id/users', async (c) => {
-  const email = normalizeEmail((await readBody(c, z.object({ email: z.string().max(254) }))).email)
+  const b = await readBody(c, reauthSchema.extend({ email: z.string().max(254) }))
+  const email = normalizeEmail(b.email)
   const { id } = await oneReseller(c, c.req.param('id'))
   const user = email && (await c.env.DB.prepare('SELECT id FROM users WHERE email = ? AND email_verified_at IS NOT NULL').bind(email).first<{ id: string }>())
   if (!user) throw new ApiError(422, 'validation_failed', [{ path: 'email', code: 'no_account' }])
+  if (await c.env.DB.prepare('SELECT 1 FROM reseller_users WHERE user_id = ?').bind(user.id).first()) throw new ApiError(409, 'reseller_user_taken')
+  // This opens the figures of other businesses to someone, so a session left open is not enough.
+  await rateLimit(c, 'password', c.get('user').id, 10, 900)
+  await reauthenticate(c.env, c.get('user').id, b)
   const added = await c.env.DB.prepare('INSERT INTO reseller_users (user_id, reseller_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING').bind(user.id, id, new Date().toISOString()).run()
   if (added.meta.changes === 0) throw new ApiError(409, 'reseller_user_taken')
   await resellerAudit(c, 'reseller.user_added', id).run()

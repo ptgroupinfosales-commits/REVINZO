@@ -129,7 +129,9 @@ function TrialForm({ trial, onSaved }: { trial: Trial; onSaved: () => void }) {
           void run(() => api.put('/platform/trial', { plan: plan || null, days })).then((ok) => ok && onSaved())
         }}
       >
-        <p className="hint">{t('trial.hint')}</p>
+        <p className="hint">
+          {t('trial.hint')} {t('trial.once')}
+        </p>
         <div className="cols">
           <SelectField label={t('trial.start')} value={plan} onChange={(e) => setPlan(e.target.value)}>
             <option value="">{t('plan.pilot')}</option>

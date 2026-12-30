@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
+import { ADMIN_PASSWORD_MIN } from '../../shared/constants'
 import { CodeField, needsCode } from '../components/security'
 import { Mailbox, MailboxHint } from '../components/email'
 import { Button, ButtonLink, ErrorNotice, Notice, TextField } from '../components/ui'
@@ -120,7 +121,7 @@ export function ResetPasswordPage() {
           }}
         >
           <p>{t('reset.body')}</p>
-          <TextField label={t('reset.new')} name="password" type="password" autoComplete="new-password" minLength={10} maxLength={200} hint={t('auth.passwordHint')} required />
+          <TextField label={t('reset.new')} name="password" type="password" autoComplete="new-password" minLength={10} maxLength={200} hint={t('auth.passwordHint')} error={error?.fields.password} required />
           {askCode && <CodeField error={error} />}
           <ErrorNotice error={error?.code === 'code_required' ? null : error} />
           <Button type="submit" busy={busy}>
@@ -129,6 +130,47 @@ export function ResetPasswordPage() {
           <BackToSignIn />
         </form>
       )}
+    </AuthLayout>
+  )
+}
+
+/** The link comes from the person who runs the database. Its secret stands after the # and is sent only with the form. */
+export function AdminSetupPage() {
+  const { t, language } = useI18n()
+  const { refresh } = useSession()
+  const navigate = useNavigate()
+  const { busy, error, run } = useAction()
+  const token = useLocation().hash.slice(1)
+  if (!token) {
+    return (
+      <AuthLayout title={t('adminSetup.title')}>
+        <Notice tone="warn">{t('error.link_invalid')}</Notice>
+        <BackToSignIn />
+      </AuthLayout>
+    )
+  }
+  return (
+    <AuthLayout title={t('adminSetup.title')}>
+      <form
+        className="stack"
+        onSubmit={(e) => {
+          const { name, email, password } = values(e)
+          void run(async () => {
+            await api.post('/auth/admin-setup', { token, name, email, password, language })
+            await refresh()
+            await navigate('/platform', { replace: true })
+          })
+        }}
+      >
+        <p>{t('adminSetup.body')}</p>
+        <TextField label={t('field.yourName')} name="name" autoComplete="name" maxLength={100} required />
+        <TextField label={t('field.email')} name="email" type="email" autoComplete="username" error={error?.fields.email} required />
+        <TextField label={t('field.password')} name="password" type="password" autoComplete="new-password" minLength={ADMIN_PASSWORD_MIN} maxLength={200} hint={t('adminSetup.passwordHint')} required />
+        <ErrorNotice error={error} />
+        <Button type="submit" busy={busy}>
+          {t('adminSetup.create')}
+        </Button>
+      </form>
     </AuthLayout>
   )
 }

@@ -122,7 +122,7 @@ export async function cleanUp(env: Env, now: Date): Promise<void> {
       `UPDATE import_rows SET data = NULL, before_data = NULL WHERE data IS NOT NULL AND import_id IN (SELECT id FROM imports WHERE created_at < ?)`,
     ).bind(ago(IMPORT_ROW_DAYS)),
     env.DB.prepare(`DELETE FROM checkins WHERE status <> 'confirmed' AND created_at < ?`).bind(ago(CHECKIN_DAYS)),
-    ...['pending_signups', 'auth_tokens', 'consent_requests'].map((table) => env.DB.prepare(`DELETE FROM ${table} WHERE expires_at < ?`).bind(now.toISOString())),
+    ...['pending_signups', 'auth_tokens', 'consent_requests', 'admin_invites'].map((table) => env.DB.prepare(`DELETE FROM ${table} WHERE expires_at < ?`).bind(now.toISOString())),
     env.DB.prepare('DELETE FROM mock_emails WHERE created_at < ?').bind(ago(1)),
     env.DB.prepare('DELETE FROM invitations WHERE expires_at < ?').bind(ago(IMPORT_ROW_DAYS)),
   ])

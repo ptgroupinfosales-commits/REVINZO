@@ -22,13 +22,15 @@ export interface PlanData {
   plans: CatalogEntry[]
   /** Name of the reseller this business belongs to. */
   reseller: string | null
+  /** Before this month, newest first. Months without messages are left out. */
+  months: { month: string; messages: number }[]
 }
 
 /** What a plan adds, core modules left out: every business has those. */
 const modulesOf = (p: CatalogEntry) => PLAN_MODULES.filter((k) => p.modules.includes(k))
 
 export function PlanSettings() {
-  const { t, number, date } = useI18n()
+  const { t, number, date, month } = useI18n()
   const { can } = useBusiness()
   const data = useApi<PlanData>('/business/plan')
   const { busy, error, run } = useAction()
@@ -68,6 +70,19 @@ export function PlanSettings() {
                 )
               })}
             </ul>
+            {d.months.length > 0 && (
+              <details>
+                <summary>{t('plan.history')}</summary>
+                <ul className="rows">
+                  {d.months.map((m) => (
+                    <li key={m.month}>
+                      <span>{month(m.month)}</span>
+                      <strong>{number(m.messages)}</strong>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
           </Card>
           <ErrorNotice error={error} />
           {d.requestedPlan && (
@@ -120,7 +135,10 @@ export function PlanSettings() {
                     {before && <p className="hint">{t(added.length ? 'plan.allOf' : 'plan.sameAs', { plan: t(`plan.${before.plan}`) })}</p>}
                     <ul className="facts-list">
                       {added.map((k) => (
-                        <li key={k}>{MODULES[k].name}</li>
+                        <li key={k}>
+                          {MODULES[k].name}
+                          <small>{t(`module.${k}`)}</small>
+                        </li>
                       ))}
                     </ul>
                     {can('settings.write') && entry.offered && (d.plan !== p || (!d.trial && p !== 'free' && d.period !== shown) || (d.trial && p !== 'free')) && !(d.requestedPlan === p && d.requestedPeriod === shown) && (

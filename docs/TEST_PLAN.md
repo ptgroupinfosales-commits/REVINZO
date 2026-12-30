@@ -76,13 +76,13 @@ Files are in `test/integration` unless they start with `e2e` or `test/unit`.
 | 25 kinds of strange input in every field, ids of another business on every route, no session | `robustness` |
 | Processor time | `node scripts/cpu.mjs`, by hand |
 
-## Last results — 29 December 2026
+## Last results — 30 December 2026
 
 | Check | Result |
 | --- | --- |
 | Types and lint | No errors, no warnings |
-| Unit and integration | 327 of 327 passed |
-| End to end | 73 of 73 passed |
+| Unit and integration | 339 of 339 passed |
+| End to end | 74 of 74 passed |
 | Build, dry-run for TEST | Passed |
 | `npm audit` | 0 known vulnerabilities |
 
@@ -90,8 +90,10 @@ The first V1 run of the browser tests had 4 failures out of 16. One was a real f
 Chromium, because of how the tabs scrolled into view. It was fixed. Two led to dates being written day first in English as
 well. One was a mistake in the test. No test was removed or weakened to pass.
 
-## Going back, tried on 29 December 2026
+## Going back, tried on 29 and 30 December 2026
 
+- The version before migration 0015 (`6aa159e`) ran its own tests on the database with it: 325 of 327 passed. The two failures compare the list of
+  migration names and of shared tables.
 - The version before migration 0014 (`95fb872`) ran its own tests on the database with it: 309 of 311 passed. The two
   failures compare the list of migration names and of shared tables. The code can be rolled back without touching the database.
 - The version before migration 0013 (`b9af86a`) ran its own tests on the database with migration 0013: 284 of 285 passed. The one failure compares the list

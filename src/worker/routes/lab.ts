@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
-import { labActionSchema, labStart, labStep, type LabState } from '../../shared/domain/lab'
+import { labActionSchema } from '../../shared/domain/lab-schema'
+import { labStart, labStep, type LabState } from '../../shared/domain/lab'
 import type { AppContext, Env } from '../env'
 import { allow } from '../lib/auth'
 import { ApiError, notFound } from '../lib/errors'

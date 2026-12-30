@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { CopyLink } from '../components/CopyLink'
+import { ReauthDialog } from '../components/security'
 import { Badge, Button, Card, Confirm, ErrorNotice, Load, Notice, SelectField, TextField } from '../components/ui'
-import { api } from '../lib/api'
+import { api, ApiFailure } from '../lib/api'
 import { useAction, useApi } from '../lib/hooks'
 import { useI18n } from '../lib/i18n'
 import { ResellerBusinesses, type ResellerBusiness } from './ResellerPage'
@@ -103,6 +104,8 @@ function Manage({ id, onChange }: { id: string; onChange: () => void }) {
   const people = useAction()
   const [email, setEmail] = useState('')
   const [replacing, setReplacing] = useState(false)
+  const [adding, setAdding] = useState(false)
+  const [emailError, setEmailError] = useState<string>()
   const changed = () => {
     data.reload()
     onChange()
@@ -146,15 +149,12 @@ function Manage({ id, onChange }: { id: string; onChange: () => void }) {
                 className="inline-form"
                 onSubmit={(e) => {
                   e.preventDefault()
-                  void people.run(() => api.post(`/platform/resellers/${id}/users`, { email })).then((ok) => {
-                    if (!ok) return
-                    setEmail('')
-                    changed()
-                  })
+                  setEmailError(undefined)
+                  setAdding(true)
                 }}
               >
-                <TextField label={t('field.email')} type="email" value={email} onChange={(e) => setEmail(e.target.value)} error={people.error?.fields.email} required />
-                <Button type="submit" variant="secondary" busy={people.busy}>
+                <TextField label={t('field.email')} type="email" value={email} onChange={(e) => setEmail(e.target.value)} error={emailError} required />
+                <Button type="submit" variant="secondary">
                   {t('common.add')}
                 </Button>
               </form>
@@ -165,6 +165,30 @@ function Manage({ id, onChange }: { id: string; onChange: () => void }) {
               <ResellerBusinesses businesses={r.businesses} />
               <p className="hint">{t('resellers.total', { price: money(r.total) })}</p>
             </section>
+            {adding && (
+              <ReauthDialog
+                title={t('resellers.users')}
+                body={t('resellers.confirmUser', { email })}
+                confirm={t('common.add')}
+                withCode
+                onClose={() => setAdding(false)}
+                onSubmit={async (v) => {
+                  try {
+                    await api.post(`/platform/resellers/${id}/users`, { ...v, email })
+                  } catch (e) {
+                    // About the address, not the password: show it at that field.
+                    const code = e instanceof ApiFailure ? e.fields.email : undefined
+                    if (!code) throw e
+                    setAdding(false)
+                    setEmailError(code)
+                    return
+                  }
+                  setAdding(false)
+                  setEmail('')
+                  changed()
+                }}
+              />
+            )}
             {replacing && (
               <Confirm
                 title={t('resellers.newLink')}

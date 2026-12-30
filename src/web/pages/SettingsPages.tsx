@@ -1,6 +1,6 @@
 import { lazy, useState, type ReactNode } from 'react'
 import { Link, Navigate, useParams } from 'react-router'
-import { BUSINESS_TYPES, CHANNELS, COUNTRY_CODES, LANGUAGES, ROLES, SYNC_MODES, type Channel, type Language, type Role, type SyncMode } from '../../shared/constants'
+import { ADMIN_PASSWORD_MIN, BUSINESS_TYPES, CHANNELS, COUNTRY_CODES, LANGUAGES, ROLES, SYNC_MODES, type Channel, type Language, type Role, type SyncMode } from '../../shared/constants'
 import { isBuilt } from '../../shared/modules'
 import type { MessageKey } from '../../shared/i18n'
 import type { Permission } from '../../shared/permissions'
@@ -652,6 +652,7 @@ export function ModuleList({ modules, action }: { modules: ModuleInfo[]; action?
         <li key={m.key}>
           <span>
             {m.number}. {m.name}
+            <small>{t(`module.${m.key}`)}</small>
             {isBuilt(m.key) && !m.enabled && <small>{t(m.inPlan ? 'modules.off' : 'modules.notInPlan')}</small>}
           </span>
           <span className="actions">
@@ -760,7 +761,7 @@ function AccountSettings() {
               ))}
             </SelectField>
           )}
-          <Link to="/businesses">{t('businesses.title')}</Link>
+          <Link to="/businesses" className="tap">{t('businesses.title')}</Link>
           {me.user.isPlatformAdmin && <Link to="/platform">{t('platform.title')}</Link>}
         </div>
       </Card>
@@ -782,7 +783,7 @@ function AccountSettings() {
         <h2>{t('settings.password')}</h2>
         <input type="text" name="" autoComplete="username" value={me.user.email} readOnly hidden />
         <TextField label={t('settings.currentPassword')} name="current" type="password" autoComplete="current-password" required />
-        <TextField label={t('settings.newPassword')} name="next" type="password" autoComplete="new-password" minLength={10} hint={t('auth.passwordHint')} required />
+        <TextField label={t('settings.newPassword')} name="next" type="password" autoComplete="new-password" minLength={me.user.isPlatformAdmin ? ADMIN_PASSWORD_MIN : 10} hint={t(me.user.isPlatformAdmin ? 'adminSetup.passwordHint' : 'auth.passwordHint')} error={password.error?.fields.next} required />
         <ErrorNotice error={password.error} />
         {saved && <Notice tone="good">{t('settings.passwordSaved')}</Notice>}
         <div className="actions">

@@ -1,4 +1,4 @@
-# Báo cáo REVINZO V1.1 — 29/12/2026
+# Báo cáo REVINZO V1.1 — 30/12/2026
 
 V1.1 đã xây dựng và kiểm thử xong. **Bản demo TEST đang chạy trên Cloudflare Free:** <https://revinzo-test.revinzo.workers.dev>, có mã truy cập và
 chỉ chứa dữ liệu giả. Chưa có production, chưa gửi email thật, chưa merge vào `main`. ABOOKBEAUTY và Smart Publish không bị động đến.
@@ -22,6 +22,7 @@ chỉ chứa dữ liệu giả. Chưa có production, chưa gửi email thật, 
 | Góp ý và đánh giá | Giao người phụ trách, ghi chú, trả lời khách (mô phỏng); mọi khách đều thấy liên kết đánh giá như nhau |
 | Gói dịch vụ | 4 gói với giá tạm thời 0, 19, 39 và 79 €. Quản trị viên đổi được giá, giới hạn và tính năng. Có dùng thử, lịch sử gói và nhắc trước khi hết hạn. Chưa thu tiền |
 | Đại lý | Liên kết và mã giới thiệu, khu vực riêng chỉ thấy gói và giá, hoa hồng ước tính. Chưa chi trả |
+| Tài khoản quản trị riêng | Tạo bằng liên kết dùng một lần, mật khẩu chỉ người dùng biết, bắt buộc hai bước, tự đăng xuất sau 12 giờ. Tài khoản demo không bao giờ có quyền này |
 | Quản trị nền tảng | Tìm doanh nghiệp, lọc yêu cầu, đặt gói và ngày hết hạn, nhật ký thao tác |
 | Mô phỏng | Thử 8 mô-đun chưa xây dựng với người không có thật, tách hẳn khỏi dữ liệu của bạn |
 | Đọc dữ liệu | Tổng quan và báo cáo ghi nhớ kết quả đến khi dữ liệu thay đổi: từ 14.006 còn 18 dòng, từ 80.016 còn 7 dòng (1.000 khách) |
@@ -35,8 +36,8 @@ chỉ chứa dữ liệu giả. Chưa có production, chưa gửi email thật, 
 | Kiểm tra | Kết quả |
 | --- | --- |
 | Typecheck, lint | Không lỗi |
-| Unit và integration | 327/327 đạt |
-| Trình duyệt (máy tính, máy tính bảng, điện thoại, bốn ngôn ngữ) | 73/73 đạt |
+| Unit và integration | 339/339 đạt |
+| Trình duyệt (máy tính, máy tính bảng, điện thoại, bốn ngôn ngữ) | 74/74 đạt |
 | Build, dry-run cho TEST | Đạt |
 | `npm audit` | 0 lỗ hổng đã biết |
 | Phục hồi | Làm hỏng cơ sở dữ liệu ở từng bước gửi: không gửi trùng. Khôi phục bản sao lưu cục bộ: 50 bảng giống hệt |

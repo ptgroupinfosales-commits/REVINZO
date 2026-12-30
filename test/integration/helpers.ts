@@ -4,7 +4,7 @@ import type { Role } from '../../src/shared/constants'
 import { segmentRulesSchema } from '../../src/shared/domain/segments'
 import { settingsSchema } from '../../src/shared/settings'
 import { loadModules, loadTenant } from '../../src/worker/lib/auth'
-import { totpCode } from '../../src/worker/lib/totp'
+import { openSecret, totpCode } from '../../src/worker/lib/totp'
 import type { MessageProvider } from '../../src/worker/providers/message-provider'
 import { MockMessageProvider } from '../../src/worker/providers/mock-message-provider'
 import { planCare } from '../../src/worker/services/care'
@@ -225,6 +225,14 @@ export async function withTwoStep(b: Business) {
   const { recoveryCodes } = await b.owner.ok('POST', '/auth/two-step/enable', { code: await totpCode(secret, step() - 1) })
   return { secret: secret as string, uri: uri as string, recoveryCodes: recoveryCodes as string[], email: await emailOf(b.owner) }
 }
+
+/** Password and a code, for what an administrator has to confirm. A test may need several codes within the same half minute. */
+export async function adminProof(admin: Client): Promise<{ password: string; code: string }> {
+  const email = await emailOf(admin)
+  const { totp_secret, id } = (await env.DB.prepare('UPDATE users SET totp_last_step = 0 WHERE email = ? RETURNING id, totp_secret').bind(email).first<{ id: string; totp_secret: string }>())!
+  return { password: PASSWORD, code: await totpCode(await openSecret(env.APP_SECRET, id, totp_secret), step()) }
+}
+export const addResellerUser = async (admin: Client, reseller: string, email: string) => admin.post(`/platform/resellers/${reseller}/users`, { email, ...(await adminProof(admin)) })
 
 /** Someone who operates the platform: a separate person with two-step sign-in. */
 export async function createAdmin(): Promise<Client> {
