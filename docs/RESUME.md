@@ -26,7 +26,7 @@ merged). `git log -1` shows the latest commit. PRODUCTION does not exist.
   Settings → Business shows it.
 - Loyalty and the two-step rule are off on TEST until an owner switches them on.
 - Administrator: the owner makes an own account with a one-time link (`npm run admin -- invite --env test`, valid 72 hours, see DEPLOYMENT). A first link was
-  made on 30 December 2026 and given to the owner only; at 13:45 UTC it had not been used and no administrator existed. **Never give administrator rights to a demo account**; the server refuses them too.
+  made on 30 December 2026 and given to the owner only; at 13:20 UTC it had not been used and no administrator existed. **Never give administrator rights to a demo account**; the server refuses them too.
 
 ## Unfinished
 
