@@ -18,7 +18,7 @@ merged). `git log -1` shows the latest commit. PRODUCTION does not exist.
 
 - No half-finished code. Migrations 0001 to 0016 are applied locally and on TEST.
 - Test results are in TEST_PLAN. TEST holds 84 customers, 292 visits, 2 businesses and 5 users, one of them the administrator.
-- TEST runs commit `b86a60b`, Worker version `8ed9a2c2-56c1-4b72-b5f2-8eae7ad24b7c`. Later commits only change documentation.
+- TEST runs commit `d64ae7c`, Worker version `69aa0cdd-b89e-43e6-b373-a419fe97cd3b`. Later commits only change documentation.
 - Point before migration 0016, usable until 6 January 2027: bookmark `00000005-00000008-00005151-10a61991022bd14922d7ee3b699a500b`. The code of
   `6ed5d23` also works without going back in the database.
 - Restore points of the TEST database are kept by Cloudflare for 7 days on the Free plan. Restoring replaces the whole database, so only on the owner's word.
