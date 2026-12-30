@@ -78,7 +78,7 @@ function PlatformOverview() {
       <header>
         <Logo />
         <span className="actions">
-          {me?.business && <Link to="/">{t('platform.back')}</Link>}
+          {me?.business ? <Link to="/">{t('platform.back')}</Link> : <Link to="/account">{t('settings.account')}</Link>}
           <SignOut />
         </span>
       </header>

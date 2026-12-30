@@ -16,7 +16,7 @@ chỉ chứa dữ liệu giả. Chưa có production, chưa gửi email thật, 
 | Trang tổng quan | So sánh với kỳ trước, khách theo tình trạng, lượt ghé theo tuần; menu điện thoại gọn hơn |
 | Tích điểm và giới thiệu bạn | Điểm theo lượt ghé, đổi quà tại quầy, thẻ tích điểm riêng cho khách (đổi được liên kết), tùy chọn thời hạn điểm, liên kết giới thiệu qua trang QR |
 | Yêu cầu đặt lịch | Khách chọn ngày qua liên kết riêng trong tin nhắn hoặc thẻ tích điểm. Bạn chốt giờ và xếp lịch. Chưa tự chọn giờ trống |
-| Tài khoản cá nhân | Mỗi người tự xóa được tài khoản. Lời mời đội ngũ gửi qua email (mô phỏng) |
+| Tài khoản cá nhân | Mỗi người có trang tài khoản riêng, kể cả khi không có doanh nghiệp, và tự xóa được tài khoản. Lời mời đội ngũ gửi qua email (mô phỏng) |
 | Tin tự động mới | Mời khách lâu chưa quay lại, chúc mừng sinh nhật |
 | Báo cáo và nhóm so sánh | Lượt ghé theo tháng, tỷ lệ quay lại theo dịch vụ và nhân viên; chiến dịch có nhóm ngẫu nhiên không nhận tin để so sánh |
 | Nhiều doanh nghiệp | Xem chung một trang, tự thêm doanh nghiệp, dữ liệu tách riêng |
@@ -39,7 +39,7 @@ chỉ chứa dữ liệu giả. Chưa có production, chưa gửi email thật, 
 | --- | --- |
 | Typecheck, lint | Không lỗi |
 | Unit và integration | 352/352 đạt |
-| Trình duyệt (máy tính, máy tính bảng, điện thoại, bốn ngôn ngữ) | 76/76 đạt |
+| Trình duyệt (máy tính, máy tính bảng, điện thoại, bốn ngôn ngữ) | 77/77 đạt |
 | Build, dry-run cho TEST | Đạt |
 | `npm audit` | 0 lỗ hổng đã biết |
 | Phục hồi | Làm hỏng cơ sở dữ liệu ở từng bước gửi: không gửi trùng. Khôi phục bản sao lưu cục bộ: 50 bảng giống hệt |

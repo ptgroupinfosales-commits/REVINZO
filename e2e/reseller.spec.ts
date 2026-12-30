@@ -105,6 +105,17 @@ test('the first administrator makes an account with the link, sets up two-step s
   const download = page.waitForEvent('download')
   await page.getByRole('link', { name: 'Download list (CSV)' }).click()
   expect((await download).suggestedFilename()).toBe('revinzo-businesses.csv')
+  // Without a business there are no settings, but the own account still has a page.
+  await page.getByRole('link', { name: 'My account' }).click()
+  await page.getByLabel('Current password').fill('four-words-in-a-row')
+  await page.getByLabel('New password').fill('five-words-in-a-row-now')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('Password changed. Other devices are signed out.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Delete my account' })).toHaveCount(0)
+  await page.getByLabel('My language').selectOption('nl')
+  await expect(page.getByRole('heading', { name: 'Mijn account', level: 1 })).toBeVisible()
+  await page.getByRole('link', { name: 'Terug' }).click()
+  await expect(page).toHaveURL(`${ORIGIN}/platform`)
 })
 
 test('a trial with a last day shows on the first page of the business', async ({ page, browser }) => {

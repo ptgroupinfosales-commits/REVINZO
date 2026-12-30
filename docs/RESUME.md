@@ -30,8 +30,8 @@ merged). `git log -1` shows the latest commit. PRODUCTION does not exist.
 
 ## Unfinished
 
-Nothing is half finished. Useful next, free of charge: bounce handling for a real email provider, a cheaper first count of the reports, and keeping
-files longer in the browser when static files are deployed the normal way.
+Nothing is half finished. Useful next: bounce handling, once a real email provider is chosen, and keeping files longer in the browser when static files
+are deployed the normal way. A cheaper first count of the reports was tried and not worth it (CLOUDFLARE_LIMITS).
 
 Not possible without an outside service or a decision of the owner: modules 4, 5, 6, 12, 14, 15, 16 and 22 for real (simulated under Settings → Upcoming
 features), payment and invoices, real messages.

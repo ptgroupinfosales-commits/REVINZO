@@ -19,6 +19,7 @@
 | 2026-12-29 | Provisional prices and limits set by administrators, trials, plan history, reseller area, guided links at the start, limits enforced in the database | Done, live on TEST |
 | 2026-12-30 | Own account for the administrator through a one-time link, one trial per person, list for bookkeeping, messages of earlier months, modules explained in four languages, larger touch areas, files kept by the browser | Done, live on TEST |
 | 2026-12-30 | Customers ask for a visit through their own link, invitations by email (simulated), deleting your own account | Done, live on TEST |
+| 2026-12-30 | Own account page for administrators, resellers and people without a business; rehearsal of the administrator link in TEST mode | Done, live on TEST |
 | – | Review of the pull request by the owner | Waiting |
 
 **V1.1: built and tested, running as TEST with invented data.** Test results are in TEST_PLAN, open points in KNOWN_ISSUES. To continue, start with

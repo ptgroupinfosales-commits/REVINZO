@@ -88,6 +88,9 @@ the page shows the time.
 
 The first count after a change still reads as much as before. `test/integration/reads.test.ts` fails when these pages read more again.
 
+**Reports, first count:** another way of counting (one pass instead of three) was tried on 30 December 2026. It gave the same months, reads 59,002 rows instead of 80,003,
+but was slower (606 against 538 ms with 20,000 customers, both in a separate SQLite), so the present one stays. Sorting the visits per customer alone reads 25,001.
+
 ## Measured on hosted TEST, Free plan
 
 29 December 2026, invented data (60 customers), called from the United States with the database in Western Europe. Small samples from one

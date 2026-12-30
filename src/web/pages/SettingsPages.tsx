@@ -7,7 +7,7 @@ import type { Permission } from '../../shared/permissions'
 import type { TenantSettings } from '../../shared/settings'
 import { ServiceRow, FreshnessNotice } from '../components/shared'
 import { CloseBusinessCard, ReauthDialog, SecurityCards } from '../components/security'
-import { SignOut } from '../components/Shell'
+import { Logo, SignOut } from '../components/Shell'
 import { Badge, Button, ButtonLink, Card, Check, Confirm, ErrorNotice, Load, Notice, PageHead, SelectField, TextArea, TextField } from '../components/ui'
 import { BusinessSecurity } from './SecurityPage'
 import { PlanSettings } from './PlanPage'
@@ -721,9 +721,29 @@ function AuditSettings() {
   )
 }
 
+/** For whoever has no business to open settings in: administrators, resellers, and people who left their last business. */
+export function AccountPage() {
+  const { t } = useI18n()
+  const { me } = useSession()
+  return (
+    <div className="public wide">
+      <header>
+        <Logo />
+        <Link to="/">{t('common.back')}</Link>
+      </header>
+      <main>
+        <PageHead title={t('settings.account')} />
+        {me && <AccountSettings />}
+      </main>
+    </div>
+  )
+}
+
 function AccountSettings() {
   const { t, language, setLanguage } = useI18n()
-  const { me, refresh } = useBusiness()
+  const session = useSession()
+  const me = session.me!
+  const { refresh } = session
   const lang = useAction()
   const password = useAction()
   const switcher = useAction()
@@ -749,10 +769,10 @@ function AccountSettings() {
             ))}
           </SelectField>
           <ErrorNotice error={lang.error} />
-          {me.businesses.length > 1 && (
+          {me.business && me.businesses.length > 1 && (
             <SelectField
               label={t('settings.switch')}
-              value={me.business!.id}
+              value={me.business.id}
               onChange={(e) =>
                 void switcher.run(async () => {
                   await api.post('/auth/switch', { tenantId: e.target.value })
@@ -767,7 +787,7 @@ function AccountSettings() {
               ))}
             </SelectField>
           )}
-          <Link to="/businesses" className="tap">{t('businesses.title')}</Link>
+          {me.business && <Link to="/businesses" className="tap">{t('businesses.title')}</Link>}
           {me.user.isPlatformAdmin && <Link to="/platform">{t('platform.title')}</Link>}
         </div>
       </Card>
@@ -806,7 +826,8 @@ function AccountSettings() {
 
 function DeleteAccount() {
   const { t } = useI18n()
-  const { me, refresh } = useBusiness()
+  const { refresh, ...session } = useSession()
+  const me = session.me!
   const [asking, setAsking] = useState(false)
   return (
     <Card title={t('account.delete')}>

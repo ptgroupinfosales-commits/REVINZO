@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { createBrowserRouter, Navigate, Outlet, RouterProvider, useRouteError } from 'react-router'
+import { createBrowserRouter, Link, Navigate, Outlet, RouterProvider, useRouteError } from 'react-router'
 import { Logo, Shell, SignOut } from './components/Shell'
 import { Button, ButtonLink, Notice } from './components/ui'
 import { useI18n } from './lib/i18n'
@@ -49,6 +49,7 @@ const BusinessesPage = lazy(() => import('./pages/BusinessesPage').then((m) => (
 const CardPage = lazy(() => import('./pages/PublicPages').then((m) => ({ default: m.CardPage })))
 const QrPage = lazy(() => import('./pages/QrPage').then((m) => ({ default: m.QrPage })))
 const SettingsPage = lazy(() => import('./pages/SettingsPages').then((m) => ({ default: m.SettingsPage })))
+const AccountPage = lazy(() => import('./pages/SettingsPages').then((m) => ({ default: m.AccountPage })))
 const TwoStepNeededPage = lazy(() => import('./pages/SecurityPage').then((m) => ({ default: m.TwoStepNeededPage })))
 const ResellerPage = lazy(() => import('./pages/ResellerPage').then((m) => ({ default: m.ResellerPage })))
 const PlatformPage = lazy(() => import('./pages/PlatformPage').then((m) => ({ default: m.PlatformPage })))
@@ -78,7 +79,7 @@ function Root() {
 }
 
 /** Decides which part of the app a visitor may see. The server enforces it; this only avoids dead ends. */
-function Gate({ need }: { need: 'guest' | 'business' | 'platform' | 'reseller' }) {
+function Gate({ need }: { need: 'guest' | 'user' | 'business' | 'platform' | 'reseller' }) {
   const { me, failed, refresh } = useSession()
   const { t } = useI18n()
   if (me === undefined) {
@@ -94,6 +95,7 @@ function Gate({ need }: { need: 'guest' | 'business' | 'platform' | 'reseller' }
   }
   if (need === 'guest') return me ? <Navigate to="/" replace /> : <Pages />
   if (!me) return <Navigate to="/login" replace />
+  if (need === 'user') return <Pages />
   if (need === 'platform') return me.user.isPlatformAdmin ? <Pages /> : <Navigate to="/" replace />
   if (need === 'reseller') return me.reseller ? <Pages /> : <Navigate to="/" replace />
   if (!me.business || me.business.status === 'suspended') {
@@ -103,6 +105,7 @@ function Gate({ need }: { need: 'guest' | 'business' | 'platform' | 'reseller' }
       <div className="center">
         <Logo />
         <Notice tone="warn">{t(me.business ? 'error.business_suspended' : 'error.no_business')}</Notice>
+        <Link to="/account" className="tap">{t('settings.account')}</Link>
         <SignOut />
       </div>
     )
@@ -164,6 +167,7 @@ const router = createBrowserRouter([
           { path: '/signup', element: <SignupPage /> },
         ],
       },
+      { element: <Gate need="user" />, children: [{ path: '/account', element: <AccountPage /> }] },
       { element: <Gate need="platform" />, children: [{ path: '/platform/:section?', element: <PlatformPage /> }] },
       { element: <Gate need="reseller" />, children: [{ path: '/reseller', element: <ResellerPage /> }] },
       {
