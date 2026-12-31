@@ -25,7 +25,8 @@ merged). `git log -1` shows the latest commit. PRODUCTION does not exist.
 - The form to ask for a visit is not used by the demo businesses, because both have an own booking link (`example.com`). Emptying that link under
   Settings → Business shows it.
 - Loyalty and the two-step rule are off on TEST until an owner switches them on.
-- Administrator: the owner made an own account on 30 December 2026, with two-step sign-in and 8 recovery codes; the link is spent. It is the only one.
+- Administrator: the owner made an own account on 30 December 2026, with two-step sign-in and 8 recovery codes, and confirmed the address
+  the same day; the link is spent and no invitation is open (checked on 31 December 2026). It is the only one.
   **Never reset, change or sign in to it, and never give administrator rights to a demo account**; the server refuses the latter too. If the owner is locked out: DEPLOYMENT.
 
 ## Unfinished
@@ -38,7 +39,7 @@ features), payment and invoices, real messages.
 
 ## For the owner
 
-1. Confirm the address of the administrator account (notice on its first page). Sign in on TEST and try the new pages; signed-in pages of the hosted version have not been checked by the developer, who has no access code.
+1. Sign in on TEST and try the new pages; signed-in pages of the hosted version have not been checked by the developer, who has no access code.
 2. Renew the API token before 5 January 2027 if more deployments are needed. The running demo does not need it.
 3. Native speakers check the Vietnamese, Dutch and Slovak texts, account emails included.
 4. Review the pull request.
