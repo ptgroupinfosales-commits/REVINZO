@@ -1,0 +1,64 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Top level = LOCAL development only. Nothing here points at a remote resource.
+  "name": "revinzo-local",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "vars": { "APP_ENV": "local", "SIGNUP_ENABLED": "true", "PUBLIC_ORIGIN": "http://localhost:5173", "WORKER_PLAN": "paid", "EMAIL_PROVIDER": "mock" },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "revinzo-local-db",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "triggers": { "crons": ["* * * * *"] },
+  // Our own log lines are redacted. Automatic request logs are off: they contain full URLs, and those can hold
+  // customer searches and private unsubscribe or feedback links.
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false }, "traces": { "enabled": false } },
+  "env": {
+    // TEST — in the separate REVINZO account. See docs/DEPLOYMENT.md.
+    "test": {
+      "name": "revinzo-test",
+      // Free address: https://revinzo-test.<account subdomain>.workers.dev
+      "workers_dev": true,
+      // Free for now. To move to Workers Paid: 1. switch it on in the Cloudflare dashboard, 2. set WORKER_PLAN below to "paid",
+      // 3. use the next line, 4. deploy again. Cloudflare refuses the line on the Free plan.
+      // "limits": { "cpu_ms": 5000 },
+      // Set as secrets, never here: APP_SECRET, TEST_ACCESS_CODE and, for Brevo only, BREVO_API_KEY, EMAIL_SENDER_ADDRESS,
+      // EMAIL_SENDER_NAME and EMAIL_ALLOWED_RECIPIENTS.
+      // "mock" contacts nobody. With "brevo", nothing is delivered until EMAIL_LIVE is "true", which needs the owner's approval.
+      "vars": { "APP_ENV": "test", "SIGNUP_ENABLED": "true", "PUBLIC_ORIGIN": "https://revinzo-test.revinzo.workers.dev", "WORKER_PLAN": "free", "EMAIL_PROVIDER": "mock", "EMAIL_LIVE": "false" },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "revinzo-test-db",
+          "database_id": "2c042751-5526-449e-afd4-ab08ee7c982a",
+          "migrations_dir": "migrations"
+        }
+      ]
+    },
+    // PRODUCTION — not created or deployed yet. Requires explicit owner approval.
+    "production": {
+      "name": "revinzo",
+      "vars": { "APP_ENV": "production", "SIGNUP_ENABLED": "false", "PUBLIC_ORIGIN": "https://REPLACE_WITH_PRODUCTION_HOST", "WORKER_PLAN": "free", "EMAIL_PROVIDER": "brevo", "EMAIL_LIVE": "false" },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "revinzo-prod-db",
+          "database_id": "REPLACE_WITH_REVINZO_PROD_DB_ID",
+          "migrations_dir": "migrations"
+        }
+      ]
+    }
+  }
+}
