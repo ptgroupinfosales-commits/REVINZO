@@ -8,10 +8,11 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
+import { tool } from './tool.mjs'
 
 const [customers = 500, visits = 8] = process.argv.slice(2).map(Number)
 const dir = mkdtempSync(path.join(tmpdir(), 'revinzo-cpu-'))
-execFileSync('npx', ['wrangler', 'deploy', '--dry-run', '--env=', '--outdir', dir], { stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, WRANGLER_HIDE_BANNER: 'true', WRANGLER_SEND_METRICS: 'false' } })
+execFileSync(...tool('wrangler', ['deploy', '--dry-run', '--env=', '--outdir', dir]), { stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, WRANGLER_HIDE_BANNER: 'true', WRANGLER_SEND_METRICS: 'false' } })
 const { default: worker } = await import(pathToFileURL(path.join(dir, 'index.js')).href)
 rmSync(dir, { recursive: true, force: true })
 

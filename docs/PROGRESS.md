@@ -23,6 +23,7 @@
 | 2026-12-30 | The owner has an administrator account with two-step sign-in. Agreed prices no longer carry over to another plan or period; suspending a business asks first; the search knows capital letters with accents; the activity list names the reseller and the module | Done, live on TEST |
 | 2026-12-31 | Brevo prepared: tracking of account emails, bounces and complaints, page for the administrator, better email layout, a lock in the code | Done, live on TEST, simulated |
 | 2026-12-31 | Handoff to the owner's computer written (RESUME). A separate Brevo account waits for Brevo support | Paused |
+| 2026-12-31 | Scripts and browser tests no longer need `npx` or a shell, so they can run on Windows | Done, not deployed (nothing in the app changed) |
 | – | Review of the pull request by the owner | Waiting |
 
 **V1.1: built and tested, running as TEST with invented data.** Test results are in TEST_PLAN, open points in KNOWN_ISSUES. To continue, start with

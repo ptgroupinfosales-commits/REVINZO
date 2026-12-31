@@ -1,5 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { expect, type Page } from '@playwright/test'
+// @ts-expect-error a plain script without types
+import { tool } from '../scripts/tool.mjs'
 import { totpCode } from '../src/worker/lib/totp'
 
 export const PASSWORD = 'correct-horse-battery'
@@ -66,9 +68,9 @@ export async function twoStep(page: Page, { email, admin = false }: { email: str
 
 /** Straight into the database of this run. */
 export async function sql(command: string) {
-  const args = ['wrangler', 'd1', 'execute', 'DB', '--local', '--persist-to', '.wrangler/e2e-state', '--command', command]
+  const [node, args] = tool('wrangler', ['d1', 'execute', 'DB', '--local', '--persist-to', '.wrangler/e2e-state', '--command', command]) as [string, string[]]
   // The running server can hold the database for a moment.
-  await expect(() => void execFileSync('npx', args, { stdio: 'ignore' })).toPass({ timeout: 15_000 })
+  await expect(() => void execFileSync(node, args, { stdio: 'ignore' })).toPass({ timeout: 15_000 })
 }
 
 export async function signIn(page: Page, email: string) {

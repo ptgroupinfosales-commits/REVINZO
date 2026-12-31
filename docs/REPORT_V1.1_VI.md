@@ -38,7 +38,7 @@ chỉ chứa dữ liệu giả. Chưa có production, chưa gửi email thật, 
 | Kiểm tra | Kết quả |
 | --- | --- |
 | Typecheck, lint | Không lỗi |
-| Unit và integration | 385/385 đạt |
+| Unit và integration | 386/386 đạt |
 | Trình duyệt (máy tính, máy tính bảng, điện thoại, bốn ngôn ngữ) | 79/79 đạt |
 | Build, dry-run cho TEST | Đạt |
 | `npm audit` | 0 lỗ hổng đã biết |

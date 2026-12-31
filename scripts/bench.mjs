@@ -4,17 +4,18 @@ import { execFileSync, spawn } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { stop, tool } from './tool.mjs'
 
 const [customers = 10_000, visits = 8, others = 200] = process.argv.slice(2).map(Number)
 const PORT = 4188
 const ORIGIN = `http://localhost:${PORT}`
 const dir = mkdtempSync(path.join(tmpdir(), 'revinzo-bench-'))
 const env = { ...process.env, CI: '1' }
-const wrangler = (...args) => execFileSync('npx', ['wrangler', ...args, '--persist-to', dir], { stdio: ['ignore', 'ignore', 'pipe'], env })
+const wrangler = (...args) => execFileSync(...tool('wrangler', [...args, '--persist-to', dir]), { stdio: ['ignore', 'ignore', 'pipe'], env })
 let server
 try {
   wrangler('d1', 'migrations', 'apply', 'DB', '--local')
-  server = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--persist-to', dir, '--var', `PUBLIC_ORIGIN:${ORIGIN}`, '--var', `APP_SECRET:${'bench-only-secret-'.repeat(3)}`], { stdio: 'ignore', env, detached: true })
+  server = spawn(...tool('wrangler', ['dev', '--port', String(PORT), '--persist-to', dir, '--var', `PUBLIC_ORIGIN:${ORIGIN}`, '--var', `APP_SECRET:${'bench-only-secret-'.repeat(3)}`]), { stdio: 'ignore', env, detached: true })
   for (let i = 0; ; i++) {
     if ((await fetch(`${ORIGIN}/api/health`).catch(() => null))?.ok) break
     if (i > 60) throw new Error('The local server did not start.')
@@ -109,6 +110,6 @@ try {
   console.error(error.stderr?.toString() || error)
   process.exitCode = 1
 } finally {
-  if (server) process.kill(-server.pid)
+  if (server) stop(server, true)
   rmSync(dir, { recursive: true, force: true })
 }

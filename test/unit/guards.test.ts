@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -5,6 +6,8 @@ import { describe, expect, it } from 'vitest'
 import { invitation, revocation } from '../../scripts/admin.mjs'
 // @ts-expect-error a plain script without types
 import { configProblems, foreign } from '../../scripts/check-test-env.mjs'
+// @ts-expect-error a plain script without types
+import { tool } from '../../scripts/tool.mjs'
 
 const read = (dir: string): { file: string; text: string }[] =>
   readdirSync(dir, { recursive: true, encoding: 'utf8' })
@@ -66,7 +69,7 @@ describe('the source code', () => {
 
   it('proves the caller first in every route for other computers', () => {
     const text = readFileSync('src/worker/routes/webhooks.ts', 'utf8')
-    const routes = [...text.matchAll(/^webhooks\.(\w+)\(.*\n(.*)$/gm)]
+    const routes = [...text.matchAll(/^webhooks\.(\w+)\(.*\r?\n(.*)$/gm)]
     expect(routes.length).toBeGreaterThan(0)
     for (const m of routes) expect(m[2]).toMatch(/if \(!safeEqual\(.*throw new ApiError\(401/)
   })
@@ -109,5 +112,16 @@ describe('the check before a TEST deployment', () => {
   it('notices an account that is shared with another product', () => {
     expect(foreign(['revinzo-test', 'revinzo-test-db', 'revinzo'])).toEqual([])
     expect(foreign(['revinzo-test', 'other-app', 'revinzoish'])).toEqual(['other-app', 'revinzoish'])
+  })
+})
+
+describe('programs that our scripts start', () => {
+  it('run with the same Node, without npx or a shell, so they work on Windows too', () => {
+    for (const dir of ['scripts', 'e2e'])
+      for (const f of readdirSync(dir)) expect(readFileSync(path.join(dir, f), 'utf8'), f).not.toMatch(/(spawn|spawnSync|execFile|execFileSync)\(\s*['"](npx|npm|node)['"]|\bexecSync\(|shell: true/)
+    const [program, args] = tool('wrangler', ['d1', '--command', 'SELECT "a b"; & | %PATH%']) as [string, string[]]
+    expect(program).toBe(process.execPath)
+    expect(args.slice(1)).toEqual(['d1', '--command', 'SELECT "a b"; & | %PATH%'])
+    for (const name of ['wrangler', 'vite']) expect(execFileSync(...(tool(name, ['--version']) as [string, string[]]), { encoding: 'utf8' })).toMatch(/\d+\.\d+/)
   })
 })

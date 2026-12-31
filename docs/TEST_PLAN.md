@@ -84,7 +84,7 @@ Files are in `test/integration` unless they start with `e2e` or `test/unit`.
 | Check | Result |
 | --- | --- |
 | Types and lint | No errors, no warnings |
-| Unit and integration | 385 of 385 passed |
+| Unit and integration | 386 of 386 passed |
 | End to end | 79 of 79 passed |
 | Build, dry-run for TEST | Passed |
 | `npm audit` | 0 known vulnerabilities |

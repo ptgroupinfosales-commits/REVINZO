@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { unstable_readConfig as readConfig } from 'wrangler'
+import { tool } from './tool.mjs'
 
 const OUT = '.wrangler/test-bundled'
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' }
@@ -67,4 +68,4 @@ const pick = Object.fromEntries(['name', 'compatibility_date', 'compatibility_fl
 writeFileSync(`${OUT}/wrangler.json`, JSON.stringify({ ...pick, main: './worker.js', rules: [{ type: 'Data', globs: ['**/*.bin'], fallthrough: false }], d1_databases: c.d1_databases.map((d) => ({ ...d, migrations_dir: '../../migrations' })) }, null, 2))
 
 const args = process.argv.slice(2)
-if (!args.includes('--prepare')) process.exit(spawnSync('npx', ['wrangler', 'deploy', '-c', `${OUT}/wrangler.json`, ...args], { stdio: 'inherit' }).status ?? 1)
+if (!args.includes('--prepare')) process.exit(spawnSync(...tool('wrangler', ['deploy', '-c', `${OUT}/wrangler.json`, ...args]), { stdio: 'inherit' }).status ?? 1)

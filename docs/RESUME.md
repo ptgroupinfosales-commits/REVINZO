@@ -70,10 +70,12 @@ Everything is on GitHub; nothing has to be copied from the cloud session. Node 2
    `git clone --branch develop/revinzo-v1 https://github.com/ptgroupinfosales-commits/REVINZO.git`. If there is a copy already, look at `git status` first
    and do not throw away changes; then use step 1 above.
 2. `npm install`, `npx playwright install chromium`, `npm run setup` (makes a local secret and database), `npm run db:seed`, `npm run dev`.
-3. `npm run check` (expected: 385 tests), then `npm run test:e2e` (expected: 79).
+3. `npm run check` (expected: 386 tests), then `npm run test:e2e` (expected: 79).
 
 Differences from the cloud:
 
+- Scripts and browser tests start Wrangler and Vite with the Node that is running (`scripts/tool.mjs`), not with `npx`, which failed on Windows. Tested on
+  Linux only, also in a folder with a space in its name and with Windows line endings; the first run on the owner's computer still has to confirm it.
 - Development needs no Cloudflare access. The local secret in `.dev.vars` is not the one of TEST; never copy one over the other.
 - The computer can be signed in to the Cloudflare account of **another project**. Before any command with `--remote` or a deployment, `CLOUDFLARE_ACCOUNT_ID` and
   `CLOUDFLARE_API_TOKEN` of the REVINZO account must be set, and `npx wrangler whoami` must show that account. The owner enters them; never in chat or in a file

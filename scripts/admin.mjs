@@ -5,6 +5,7 @@
 import { execFileSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
+import { tool } from './tool.mjs'
 
 const HOURS = 72
 
@@ -36,7 +37,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const { unstable_readConfig: readConfig } = await import('wrangler')
   const origin = readConfig({ config: 'wrangler.jsonc', ...(env ? { env } : {}) }).vars.PUBLIC_ORIGIN
   const run = (sql) => {
-    const out = execFileSync('npx', ['wrangler', 'd1', 'execute', 'DB', ...(env ? ['--env', env, '--remote'] : ['--local']), '--json', '--command', sql], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+    const out = execFileSync(...tool('wrangler', ['d1', 'execute', 'DB', ...(env ? ['--env', env, '--remote'] : ['--local']), '--json', '--command', sql]), { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
     return JSON.parse(out.slice(out.indexOf('[')))
   }
   try {

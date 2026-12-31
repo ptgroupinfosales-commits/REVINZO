@@ -3,4 +3,4 @@ import { execFileSync } from 'node:child_process'
 import { rmSync } from 'node:fs'
 
 rmSync('.wrangler/state', { recursive: true, force: true })
-execFileSync('node', ['scripts/setup.mjs'], { stdio: 'inherit' })
+execFileSync(process.execPath, ['scripts/setup.mjs'], { stdio: 'inherit' })

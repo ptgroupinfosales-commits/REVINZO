@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DEFAULT_CARE } from '../src/shared/presets.ts'
+import { tool } from './tool.mjs'
 
 const toTest = process.argv.includes('--test')
 const extra = process.argv.slice(2).filter((a) => a !== '--test') // e.g. --persist-to <dir>
@@ -14,7 +15,7 @@ if (extra.some((a) => a === '--remote' || a.startsWith('--env') || a === '-e') |
   process.exit(1)
 }
 const target = toTest ? ['--env', 'test', '--remote'] : ['--local']
-const d1 = (args, stdio) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'DB', ...target, '--yes', ...args, ...extra], { stdio, env: { ...process.env, CI: '1' } })
+const d1 = (args, stdio) => execFileSync(...tool('wrangler', ['d1', 'execute', 'DB', ...target, '--yes', ...args, ...extra]), { stdio, env: { ...process.env, CI: '1' } })
 if (toTest) {
   const [{ results }] = JSON.parse(d1(['--json', '--command', "SELECT COUNT(*) AS n FROM users WHERE email IN ('owner@example.com', 'manager@example.com', 'staff@example.com', 'nails@example.com')"], ['ignore', 'pipe', 'inherit']))
   if (results[0].n > 0) {
