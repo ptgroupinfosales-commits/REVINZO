@@ -121,7 +121,7 @@ Real account email has four locks: `REAL_EMAIL_APPROVED` in `src/worker/email/sy
 
 **Preparing, reaches nobody**
 
-1. Make a Brevo account on the Free plan: 300 emails per day, no payment. Brevo puts its own line below emails on this plan.
+1. Make a Brevo account for REVINZO alone, on the Free plan: 300 emails per day, no payment. Brevo puts its own line below emails on this plan.
 2. Add a domain of your own as sender domain and set the DNS records that Brevo shows (Brevo code, DKIM, DMARC). It can take up to 48 hours. Gmail and
    `workers.dev` addresses are not suitable.
 3. Ask Brevo support to switch **click tracking off** for transactional email. It sends clicks on private links, such as the one for a new password,

@@ -34,8 +34,13 @@ merged). `git log -1` shows the latest commit. PRODUCTION does not exist.
 
 ## Unfinished
 
-Nothing is half finished. Useful next, once the owner has a Brevo account and a domain: the steps in DEPLOYMENT. Also keeping files longer in the browser when static files
-are deployed the normal way. A cheaper first count of the reports was tried and not worth it (CLOUDFLARE_LIMITS).
+Nothing is half finished in the code.
+
+**Waiting: a separate Brevo account for REVINZO.** The owner reported on 31 December 2026 that Brevo support still has to approve it. Until the owner says it is
+approved, do nothing with Brevo: no key, no secret, no webhook, no sender, and never the Brevo account of another project. After that: *Brevo, only after
+approval* in DEPLOYMENT, step 2 onwards. Real email needs the owner's separate approval even then.
+
+Possible without it: keeping files longer in the browser when static files are deployed the normal way. A cheaper first count of the reports was tried and not worth it (CLOUDFLARE_LIMITS).
 
 Not possible without an outside service or a decision of the owner: modules 4, 5, 6, 12, 14, 15, 16 and 22 for real (simulated under Settings → Upcoming
 features), payment and invoices, real messages.
@@ -56,6 +61,36 @@ features), payment and invoices, real messages.
 3. Read CLAUDE.md, KNOWN_ISSUES and ROADMAP, and start with the first unfinished item. A new migration gets number 0018; never edit an older one.
 4. Before a migration on TEST: `npx wrangler d1 time-travel info DB --env test`, then `npx wrangler d1 migrations apply DB --env test --remote`.
 5. Deploying from a cloud session does not touch the secrets. Never print or replace `APP_SECRET` or `TEST_ACCESS_CODE`.
+
+## Handoff to Claude Code on the owner's computer
+
+Everything is on GitHub; nothing has to be copied from the cloud session. Node 22.22 or newer is needed.
+
+1. In a new folder, away from the other projects:
+   `git clone --branch develop/revinzo-v1 https://github.com/ptgroupinfosales-commits/REVINZO.git`. If there is a copy already, look at `git status` first
+   and do not throw away changes; then use step 1 above.
+2. `npm install`, `npx playwright install chromium`, `npm run setup` (makes a local secret and database), `npm run db:seed`, `npm run dev`.
+3. `npm run check` (expected: 385 tests), then `npm run test:e2e` (expected: 79).
+
+Differences from the cloud:
+
+- Development needs no Cloudflare access. The local secret in `.dev.vars` is not the one of TEST; never copy one over the other.
+- The computer can be signed in to the Cloudflare account of **another project**. Before any command with `--remote` or a deployment, `CLOUDFLARE_ACCOUNT_ID` and
+  `CLOUDFLARE_API_TOKEN` of the REVINZO account must be set, and `npx wrangler whoami` must show that account. The owner enters them; never in chat or in a file
+  of the repository.
+- A cloud session and the computer must not work on the branch at the same time. Pull first, push at the end.
+
+After a deployment of TEST, compare: `/api/health` answers, `/api/platform` gives 403 without the access code, `npx wrangler secret list --env test` shows only
+`APP_SECRET` and `TEST_ACCESS_CODE` (and later the four for Brevo), and the counts above are unchanged. Read only, without showing the address of the administrator.
+
+Rules of the owner: work only on REVINZO, never on ABOOKBEAUTY or PT-GROUP Smart Publish; TEST only, no production; Cloudflare Free, nothing paid; invented data
+and simulated messages; no change to the administrator, passwords, access code or secrets; never merge into `main`. This handoff ends with a stop: deploy only
+when the owner asks for it again.
+
+First message for the local session:
+
+> Read CLAUDE.md and docs/RESUME.md in this REVINZO folder. Check git status and that the branch is develop/revinzo-v1, up to date with GitHub. Run npm run check.
+> Do not deploy, do not touch Brevo or any secret, and do not open other projects. Report the state in Vietnamese and wait for my instructions.
 
 ## Cloud sessions of Claude Code
 
