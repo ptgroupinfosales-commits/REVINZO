@@ -1,6 +1,6 @@
 # Resume here
 
-State on 30 December 2026. Branch `develop/revinzo-v1`, pull request <https://github.com/ptgroupinfosales-commits/REVINZO/pull/1> (open, not
+State on 31 December 2026. Branch `develop/revinzo-v1`, pull request <https://github.com/ptgroupinfosales-commits/REVINZO/pull/1> (open, not
 merged). `git log -1` shows the latest commit. PRODUCTION does not exist.
 
 **V1.1 is built, tested and documented. TEST runs on the Cloudflare Free plan as a demo with invented data.** Details in
@@ -14,11 +14,14 @@ merged). `git log -1` shows the latest commit. PRODUCTION does not exist.
 | Prices and resellers, in Vietnamese | [COMMERCIAL_PLAN_VI.md](COMMERCIAL_PLAN_VI.md) |
 | Measurements and the Free plan | [CLOUDFLARE_LIMITS.md](CLOUDFLARE_LIMITS.md) |
 
-## State on 30 December 2026
+## State on 31 December 2026
 
-- No half-finished code. Migrations 0001 to 0016 are applied locally and on TEST.
+- No half-finished code. Migrations 0001 to 0017 are applied locally and on TEST.
 - Test results are in TEST_PLAN. TEST holds 84 customers, 292 visits, 2 businesses and 5 users, one of them the administrator.
-- TEST runs commit `d64ae7c`, Worker version `69aa0cdd-b89e-43e6-b373-a419fe97cd3b`. Later commits only change documentation.
+- TEST runs commit `beede01`, Worker version `d71fac86-1222-4c82-9987-647929003d0d`. Later commits only change documentation.
+- Point before migration 0017, usable until 7 January 2027: bookmark `00000007-00000000-00005152-d4cd4fa1e4246d0f1ec750f815025e0e`.
+- Account email with Brevo is prepared, never tried with Brevo itself, and locked (`REAL_EMAIL_APPROVED = false`). TEST has no Brevo secret. The steps are in
+  DEPLOYMENT under *Brevo, only after approval*.
 - Point before migration 0016, usable until 6 January 2027: bookmark `00000005-00000008-00005151-10a61991022bd14922d7ee3b699a500b`. The code of
   `6ed5d23` also works without going back in the database.
 - Restore points of the TEST database are kept by Cloudflare for 7 days on the Free plan. Restoring replaces the whole database, so only on the owner's word.
@@ -31,7 +34,7 @@ merged). `git log -1` shows the latest commit. PRODUCTION does not exist.
 
 ## Unfinished
 
-Nothing is half finished. Useful next: bounce handling, once a real email provider is chosen, and keeping files longer in the browser when static files
+Nothing is half finished. Useful next, once the owner has a Brevo account and a domain: the steps in DEPLOYMENT. Also keeping files longer in the browser when static files
 are deployed the normal way. A cheaper first count of the reports was tried and not worth it (CLOUDFLARE_LIMITS).
 
 Not possible without an outside service or a decision of the owner: modules 4, 5, 6, 12, 14, 15, 16 and 22 for real (simulated under Settings → Upcoming
@@ -44,13 +47,13 @@ features), payment and invoices, real messages.
 3. Native speakers check the Vietnamese, Dutch and Slovak texts, account emails included.
 4. Review the pull request.
 5. The prices €0, 19, 39 and 79 are provisional. Decide on the final prices and the terms for resellers: [COMMERCIAL_PLAN_VI.md](COMMERCIAL_PLAN_VI.md).
-6. Later, only by the owner's decision: Workers Paid (*Moving to Workers Paid* in DEPLOYMENT), a Brevo account with a verified sender, real email.
+6. Later, only by the owner's decision: Workers Paid (*Moving to Workers Paid* in DEPLOYMENT), real email. For that: a free Brevo account, an own sender domain, and Brevo's answer about click tracking (DEPLOYMENT).
 
 ## How to continue
 
 1. `git fetch origin develop/revinzo-v1 && git checkout develop/revinzo-v1 && git pull`
 2. `npm install`, then `npm run check`, then `npm run test:e2e` (about 4 minutes). Not at the same time: both use `dist`.
-3. Read CLAUDE.md, KNOWN_ISSUES and ROADMAP, and start with the first unfinished item. A new migration gets number 0017; never edit an older one.
+3. Read CLAUDE.md, KNOWN_ISSUES and ROADMAP, and start with the first unfinished item. A new migration gets number 0018; never edit an older one.
 4. Before a migration on TEST: `npx wrangler d1 time-travel info DB --env test`, then `npx wrangler d1 migrations apply DB --env test --remote`.
 5. Deploying from a cloud session does not touch the secrets. Never print or replace `APP_SECRET` or `TEST_ACCESS_CODE`.
 

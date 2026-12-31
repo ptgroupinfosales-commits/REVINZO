@@ -11,7 +11,7 @@ chỉ chứa dữ liệu giả. Chưa có production, chưa gửi email thật, 
 | Quên mật khẩu | Liên kết dùng một lần, hết hạn sau 30 phút. Đổi xong thì mọi thiết bị bị đăng xuất |
 | Xác thực hai bước | Bắt buộc với quản trị viên nền tảng. Mất điện thoại và mã khôi phục: khôi phục sau 3 ngày chờ |
 | Đồng ý nhận ưu đãi | Khách tự xác nhận qua email. Khách đã hủy nhận tin thì nhân viên không thể tự bật lại |
-| Email | Có bộ kết nối Brevo, mặc định là mô phỏng. Email tài khoản tách riêng với chiến dịch |
+| Email | Có bộ kết nối Brevo, theo dõi việc gửi, chặn địa chỉ bị trả lại, trang quản trị email. Mặc định là mô phỏng, gửi thật bị khóa trong mã nguồn. Email tài khoản tách riêng với chiến dịch |
 | Ngôn ngữ | Hết lẫn ngôn ngữ, đổi ngôn ngữ ngay trên mọi trang, đã soát toàn bộ câu chữ (chưa phải người bản ngữ) |
 | Trang tổng quan | So sánh với kỳ trước, khách theo tình trạng, lượt ghé theo tuần; menu điện thoại gọn hơn |
 | Tích điểm và giới thiệu bạn | Điểm theo lượt ghé, đổi quà tại quầy, thẻ tích điểm riêng cho khách (đổi được liên kết), tùy chọn thời hạn điểm, liên kết giới thiệu qua trang QR |
@@ -38,8 +38,8 @@ chỉ chứa dữ liệu giả. Chưa có production, chưa gửi email thật, 
 | Kiểm tra | Kết quả |
 | --- | --- |
 | Typecheck, lint | Không lỗi |
-| Unit và integration | 357/357 đạt |
-| Trình duyệt (máy tính, máy tính bảng, điện thoại, bốn ngôn ngữ) | 78/78 đạt |
+| Unit và integration | 385/385 đạt |
+| Trình duyệt (máy tính, máy tính bảng, điện thoại, bốn ngôn ngữ) | 79/79 đạt |
 | Build, dry-run cho TEST | Đạt |
 | `npm audit` | 0 lỗ hổng đã biết |
 | Phục hồi | Làm hỏng cơ sở dữ liệu ở từng bước gửi: không gửi trùng. Khôi phục bản sao lưu cục bộ: 50 bảng giống hệt |
@@ -77,7 +77,7 @@ Việc rà soát do chính bên phát triển (một AI) thực hiện. **Đây 
 
 1. Xem [đề xuất giá và đại lý](COMMERCIAL_PLAN_VI.md) rồi quyết định.
 2. Gia hạn API token trước 05/01/2027 nếu còn cần triển khai. Bản demo đang chạy không cần token.
-3. Sau này: tài khoản Brevo và địa chỉ người gửi đã xác minh.
+3. Sau này: tài khoản Brevo miễn phí và tên miền gửi của riêng bạn (các bước trong DEPLOYMENT, mục *Brevo, only after approval*).
 4. Xem Pull Request.
 
 Không gửi token hoặc khóa bí mật qua chat hay GitHub. Hướng dẫn từng bước: [DEPLOYMENT.md](DEPLOYMENT.md).

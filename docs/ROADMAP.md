@@ -34,7 +34,7 @@ Proposed prices and reseller options: [COMMERCIAL_PLAN_VI.md](COMMERCIAL_PLAN_VI
 ## Order
 
 1. **V1.1 — ready for a pilot:** built: verification, password reset, double opt-in, Brevo adapter, limits per Cloudflare plan. Still
-   to do: TEST environment, real email, native review of the translations.
+   to do: real email (prepared and locked, needs a Brevo account and the owner's domain), native review of the translations.
 2. **V1.2 — live bookings:** official ABOOKBEAUTY API, then Smart Confirm and Smart Fill.
 3. **V2 — growth:** loyalty, referral, own review link and comparison groups are built. Still to do: SMS and WhatsApp, inbox, wallet.
 4. **V3 — scale:** plans are built. Still to do: payment, AI drafts with approval, white label.
