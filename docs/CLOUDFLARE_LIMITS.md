@@ -133,7 +133,7 @@ In `src/worker/lib/limits.ts`, chosen by `WORKER_PLAN`. Anything other than `pai
 - Whoever waited longest goes first. Unfinished work continues in the next minute.
 - Reminders to return are planned for all customers of a business in one statement.
 - Leases and unique keys prevent a second message when two runs overlap.
-- Emails about accounts and confirmations have their own limits: 150 and 120 per day, below the 300 of Brevo's free plan.
+- Emails about accounts and confirmations have their own limits: 150 and 120 per day, below the 300 of Brevo's free plan. Warnings about security go out above them. Platform → Email shows the use.
 
 ## Loading on a slow phone connection
 

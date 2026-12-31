@@ -4,6 +4,7 @@ import type { EmailTransport, SystemEmail } from './transport'
 const URL = 'https://api.brevo.com/v3/smtp/email'
 const TIMEOUT_MS = 10_000
 
+export type Fetcher = (url: string, init: RequestInit) => Promise<Response>
 export interface BrevoConfig {
   apiKey: string
   sender: { email: string; name: string }
@@ -17,7 +18,7 @@ export class BrevoTransport implements EmailTransport {
 
   constructor(
     private readonly config: BrevoConfig,
-    private readonly fetcher: typeof fetch = (input, init) => fetch(input, init),
+    private readonly fetcher: Fetcher = (url, init) => fetch(url, init),
   ) {
     this.mode = config.live ? 'live' : 'sandbox'
   }
@@ -35,7 +36,8 @@ export class BrevoTransport implements EmailTransport {
           subject: m.subject,
           textContent: m.text,
           htmlContent: m.html,
-          headers: { 'Idempotency-Key': m.idempotencyKey, ...(live ? {} : { 'X-Sib-Sandbox': 'drop' }) },
+          // Brevo's papers name the first header in two ways. The last one comes back in every report about this email.
+          headers: { 'Idempotency-Key': m.idempotencyKey, IdempotencyKey: m.idempotencyKey, 'X-Mailin-custom': m.idempotencyKey, ...(live ? {} : { 'X-Sib-Sandbox': 'drop' }) },
           tags: [m.kind],
         }),
         // A redirect counts as a refusal: the key must not travel elsewhere.

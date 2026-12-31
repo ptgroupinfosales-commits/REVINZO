@@ -88,9 +88,9 @@ export async function findLink(env: Env, token: string, purpose: TokenPurpose): 
   return { hash, account: row, validFrom: row.valid_from }
 }
 
-export async function sendVerification(env: Env, user: { id: string; email: string; language: Language }): Promise<void> {
+export async function sendVerification(env: Env, user: { id: string; email: string; language: Language }): Promise<boolean> {
   const { link } = await createLink(env, user.id, 'verify_email')
-  await sendSystemEmail(env, { kind: 'verify_email', to: user.email, language: user.language, vars: { link } })
+  return sendSystemEmail(env, { kind: 'verify_email', to: user.email, language: user.language, vars: { link } })
 }
 /** Tells the owner of the account about a change they may not have made. */
 export const sendNotice = (env: Env, kind: 'password_changed' | 'two_step_off', user: { email: string; language: Language }): Promise<boolean> =>

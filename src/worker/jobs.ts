@@ -5,6 +5,7 @@ import { loadModules, loadTenant } from './lib/auth'
 import { countMessages, limitsOf, messagesLeftToday } from './lib/limits'
 import { log } from './lib/log'
 import type { MessageProvider } from './providers/message-provider'
+import { cleanEmailStatements } from './email/delivery'
 import { planCare } from './services/care'
 import { eraseCustomer, expiredCustomerSql, retentionCutoff } from './services/customers'
 import { processTenant } from './services/delivery'
@@ -128,6 +129,7 @@ export async function cleanUp(env: Env, now: Date): Promise<void> {
     // Nobody needs a wish for a day long gone.
     env.DB.prepare('DELETE FROM booking_requests WHERE created_at < ?').bind(ago(BOOKING_REQUEST_DAYS)),
     env.DB.prepare('DELETE FROM mock_emails WHERE created_at < ?').bind(ago(1)),
+    ...cleanEmailStatements(env, now),
     env.DB.prepare('DELETE FROM invitations WHERE expires_at < ?').bind(ago(IMPORT_ROW_DAYS)),
   ])
 }

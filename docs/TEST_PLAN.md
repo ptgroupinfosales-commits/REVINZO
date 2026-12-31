@@ -62,7 +62,8 @@ Files are in `test/integration` unless they start with `e2e` or `test/unit`.
 | Replaced card links, also after merging; expiry of points | `loyalty`; `e2e/loyalty` |
 | Answer to feedback: once, respects opt-outs, sent as typed | `growth-tools`; `e2e/loyalty` |
 | Come-back and birthday messages, comparison group, reports, feedback follow-up, several businesses | `growth-tools`; `test/unit/experiment`; `e2e/loyalty` |
-| Brevo adapter with invented answers, email texts, IPv6 limits | `test/unit/email` |
+| Brevo adapter with invented answers, email texts and buttons, the lock, IPv6 limits | `test/unit/email` |
+| Delivery reports, blocked addresses, limits, the check of the Brevo account | `test/integration/email-delivery`, `e2e/platform-email` |
 | Business in every query, permission on every route, check before deploying | `test/unit/guards` |
 | Free plan limits, daily limit, continuing where a run stopped | `jobs` |
 | Stored return status equals the rules, also after every kind of change | `scale`, compared with `test/reference/retention.ts` |

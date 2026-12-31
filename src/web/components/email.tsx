@@ -103,13 +103,14 @@ export function VerifyNotice() {
   const { busy, error, run } = useAction()
   const { data: config } = useApi<Config>('/config')
   const [sent, setSent] = useState(0)
+  const [failed, setFailed] = useState(false)
   if (!me || me.user.emailVerified) return null
   return (
     <>
       <Notice
         tone="warn"
         action={
-          <Button variant="secondary" busy={busy} onClick={() => void run(() => api.post('/auth/email/send')).then((ok) => ok && setSent((n) => n + 1))}>
+          <Button variant="secondary" busy={busy} onClick={() => void run(async () => setFailed(!(await api.post<{ sent: boolean }>('/auth/email/send')).sent)).then((ok) => ok && setSent((n) => n + 1))}>
             {t('verify.resend')}
           </Button>
         }
@@ -122,6 +123,7 @@ export function VerifyNotice() {
           <Mailbox key={sent} path="/auth/email/mails" />
         </details>
       )}
+      {failed && <Notice tone="bad">{t('verify.notSent')}</Notice>}
       <ErrorNotice error={error} />
     </>
   )

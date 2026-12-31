@@ -1,5 +1,6 @@
 import type { Country, Language } from '../../shared/constants'
 import { normalizeEmail, normalizePhone } from '../../shared/domain/phone'
+import { emailHash, forgetEmailStatements } from '../email/delivery'
 import type { Env, Tenant } from '../env'
 import { auditStatement } from '../lib/audit'
 import { hmac } from '../lib/crypto'
@@ -150,6 +151,7 @@ export async function eraseCustomer(
       `UPDATE appointments SET customer_id = NULL, external_source = NULL, external_id = NULL WHERE tenant_id = ? AND customer_id = ?`,
     ).bind(tenant.id, id),
     env.DB.prepare('DELETE FROM mock_emails WHERE recipient = ?').bind(c.email),
+    ...(c.email ? forgetEmailStatements(env, await emailHash(env, c.email)) : []),
     // Tags, consents, consent requests, messages, deliveries, feedback, requests for a visit and campaign membership go with the row (ON DELETE CASCADE).
     env.DB.prepare('DELETE FROM customers WHERE tenant_id = ? AND id = ?').bind(tenant.id, id),
     auditStatement(env.DB, {

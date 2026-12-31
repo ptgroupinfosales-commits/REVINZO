@@ -26,6 +26,7 @@ import { reseller } from './routes/reseller'
 import { qr } from './routes/qr'
 import { reports } from './routes/reports'
 import { sync } from './routes/sync'
+import { webhooks } from './routes/webhooks'
 import { limitError } from './services/plans'
 
 const tooLarge = () => {
@@ -64,6 +65,7 @@ app.post('/test-access', requireSameOrigin, async (c) => {
   await openTestAccess(c, (await readBody(c, z.object({ code: z.string().max(200) }))).code)
   return c.json({ ok: true })
 })
+app.route('/webhooks', webhooks)
 app.use(requireTestAccess)
 
 /** What the sign-in pages need to say about email. */

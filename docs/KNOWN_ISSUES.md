@@ -8,8 +8,12 @@
 - Prices are provisional and for TEST only. There is no payment, invoice, VAT or automatic renewal. Commission of resellers is an estimate.
 - Buying in bulk and white label for resellers are not built.
 - Brevo campaign email and Twilio SMS are written and tested with invented answers only. The code refuses to use them. Not written: WhatsApp,
-  payment and AI, because the provider, the costs and the rules still have to be chosen. A real email campaign also needs bounce handling.
-- Account emails and confirmations are simulated. The Brevo adapter was tested with invented answers, never with Brevo itself.
+  payment and AI, because the provider, the costs and the rules still have to be chosen. Bounce handling exists for account emails, not yet for campaigns.
+- Account emails and confirmations are simulated and locked in the code. The Brevo adapter, the check of the account and the delivery reports were tested with
+  invented answers, never with Brevo itself. The form of the reports comes from Brevo's own library and an open-source one, not from a real report.
+- Brevo may send clicks in account emails through its own servers, and on cheap plans there seems to be no switch. The real address also stands in the email as
+  text. Settle this with Brevo before going live.
+- Brevo's Free plan allows 300 emails per day in total. Campaigns by email would need their own allowance.
 
 ## Behaviour to know
 

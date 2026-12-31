@@ -42,7 +42,7 @@ test('the pages for administrators and resellers fit the screen in every languag
     await api(page, 'POST', '/auth/language', { language })
     await page.goto('/')
     await page.evaluate((l) => localStorage.setItem('revinzo.language', l), language)
-    for (const path of ['/platform', '/platform/plans', '/platform/resellers', '/reseller', '/account', '/settings/plan', '/settings/modules', '/onboarding']) {
+    for (const path of ['/platform', '/platform/plans', '/platform/resellers', '/platform/email', '/reseller', '/account', '/settings/plan', '/settings/modules', '/onboarding']) {
       await page.goto(path)
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
       await expect(page.locator('.loading')).toHaveCount(0)

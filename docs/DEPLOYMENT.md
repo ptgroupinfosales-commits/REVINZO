@@ -116,12 +116,33 @@ npm run test-env:seed
 
 ## Brevo, only after approval
 
-1. In Brevo: verify the sender and its domain, switch **click tracking off** (it rewrites private links), and check that the key is not limited to
-   fixed IP addresses, because Workers have none.
-2. Set the four Brevo secrets, and `EMAIL_PROVIDER` to `brevo`. Brevo now checks every email but delivers none.
-3. With separate approval, set `EMAIL_LIVE` to `true`. TEST then reaches only the addresses in `EMAIL_ALLOWED_RECIPIENTS`.
+Real account email has four locks: `REAL_EMAIL_APPROVED` in `src/worker/email/system-email.ts`, `EMAIL_PROVIDER=brevo` with complete secrets,
+`EMAIL_LIVE=true`, and outside production the list `EMAIL_ALLOWED_RECIPIENTS`. An incomplete setup sends nothing; it never falls back silently.
 
-An incomplete setup sends nothing; it never falls back silently.
+**Preparing, reaches nobody**
+
+1. Make a Brevo account on the Free plan: 300 emails per day, no payment. Brevo puts its own line below emails on this plan.
+2. Add a domain of your own as sender domain and set the DNS records that Brevo shows (Brevo code, DKIM, DMARC). It can take up to 48 hours. Gmail and
+   `workers.dev` addresses are not suitable.
+3. Ask Brevo support to switch **click tracking off** for transactional email. It sends clicks on private links, such as the one for a new password,
+   through Brevo's servers. On cheap plans there seems to be no switch for it. Do not go live without an answer that the owner accepts.
+4. Make an API key. Do not limit it to fixed IP addresses, because Workers have none.
+5. Save the values yourself, each with `npx wrangler secret put <name> --env test`: `BREVO_API_KEY`, `EMAIL_SENDER_ADDRESS`, `EMAIL_SENDER_NAME`,
+   `EMAIL_ALLOWED_RECIPIENTS`. Never in the chat or in a file.
+6. As administrator open Platform → Email → *Check now*. It reads the account and sends one request that Brevo checks and throws away. Then press *Switch on
+   delivery reports*. That makes the webhook at `/api/webhooks/brevo`, with a secret derived from `APP_SECRET`. After a new `APP_SECRET`: press again.
+7. Set `EMAIL_PROVIDER` to `brevo` and deploy. Brevo now checks every email and delivers none, so **nobody can sign up or get a new password by email**
+   in this state. The simulated mailbox is empty too. Keep it short.
+
+**Going live, needs separate approval**
+
+8. A reviewed commit sets `REAL_EMAIL_APPROVED` to `true` and changes the check in `scripts/check-test-env.mjs`; then `EMAIL_LIVE=true`. TEST reaches only the
+   addresses in the list.
+9. Try with an own address: confirm the address, get a new password, an address that does not exist (must appear as *Came back*), the spam folder, and where
+   the links lead. Look at Platform → Email after each.
+
+What REVINZO does with the reports: a mailbox that does not exist gets nothing for 30 days; after "spam" only emails about the account still go; everything else
+is only shown. An administrator can allow an address again. Brevo has its own list of blocked addresses, which has to be cleared in Brevo.
 
 ## Messages to customers, not possible yet
 
@@ -136,7 +157,7 @@ own secret.
 
 ## Going back
 
-- **Code:** `npx wrangler rollback --env <env>`. The version before migration 0016 also works with the database after it (tested locally).
+- **Code:** `npx wrangler rollback --env <env>`. The version before migration 0016 or 0017 also works with the database after it (tested locally).
 - **Database:** migrations only go forward. Note the time before each migration; D1 Time Travel can restore to that minute, and
   loses everything written after it.
 - **Copy:** `npx wrangler d1 export DB --env <env> --remote --output backup.sql`. It blocks the database while it runs and holds personal data:

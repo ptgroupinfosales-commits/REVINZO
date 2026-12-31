@@ -57,11 +57,18 @@ describe('the source code', () => {
   it('asks for a permission on every route of a business', () => {
     const open: string[] = []
     for (const { file, text } of read('src/worker/routes')) {
-      if (['auth.ts', 'public.ts'].includes(file) || /^\w+\.use\(.*(allow\(|requirePlatformAdmin|requireReseller)/m.test(text)) continue
+      if (['auth.ts', 'public.ts', 'webhooks.ts'].includes(file) || /^\w+\.use\(.*(allow\(|requirePlatformAdmin|requireReseller)/m.test(text)) continue
       for (const m of text.matchAll(/^\w+\.(get|post|put|patch|delete)\('([^']+)',(.*)$/gm)) if (!m[3]!.includes('allow(')) open.push(`${file} ${m[1]} ${m[2]}`)
     }
     // Names of services and staff: every member of the business needs them to record a visit.
     expect(open).toEqual(['business.ts get /catalog'])
+  })
+
+  it('proves the caller first in every route for other computers', () => {
+    const text = readFileSync('src/worker/routes/webhooks.ts', 'utf8')
+    const routes = [...text.matchAll(/^webhooks\.(\w+)\(.*\n(.*)$/gm)]
+    expect(routes.length).toBeGreaterThan(0)
+    for (const m of routes) expect(m[2]).toMatch(/if \(!safeEqual\(.*throw new ApiError\(401/)
   })
 })
 

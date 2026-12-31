@@ -25,7 +25,8 @@ independent party. No certification or legal compliance is claimed. **Get an ind
 | SQL injection | Bound values everywhere; only constants of our own are interpolated |
 | Input | Schema for every body, size limits, CSV limits; exported formulas are defused |
 | Rate limits | Sign-up, sign-in (network address and account), password reset, invitations and all public routes; an IPv6 /64 network counts as one address; keys are hashed |
-| Email | Simulated by default. Real delivery needs a complete Brevo setup and `EMAIL_LIVE` set to exactly `true`; outside production it only reaches listed addresses. No simulated mailbox in production |
+| Email | Simulated by default. Real delivery is locked in the code (`REAL_EMAIL_APPROVED`), and also needs a complete Brevo setup and `EMAIL_LIVE` set to exactly `true`; outside production it only reaches listed addresses. No simulated mailbox in production |
+| What happened to an email | Kept for 30 days with a keyed hash of the address, never the address, the text or a link. Reports of Brevo need a secret header, change only an email that was really sent to that same address, and are never logged. Opening and clicking are not asked for |
 | TEST | Closed without the access code, public pages included; not listed by search engines |
 | Public links | Signed unsubscribe and feedback links; reading a link never changes anything; check-ins need confirmation |
 | Own account | Everyone can delete it, except the only owner of a business and platform administrators. Checked inside the statement, so two owners cannot leave at the same moment |
@@ -122,6 +123,6 @@ Done by the developer (an AI). It is not an independent review.
 ## Before production
 
 Independent review · data processing agreement and privacy text · rate limits on the Cloudflare edge · alerts on errors ·
-backup restore exercised on the hosted database (done locally) · a paid Workers plan · in Brevo: verified sender, click tracking off, use of the key.
+backup restore exercised on the hosted database (done locally) · a paid Workers plan · in Brevo: verified sender, click tracking off (may need Brevo support), delivery reports, use of the key.
 
 Report a vulnerability privately to the repository owner, not in a public issue.

@@ -17,11 +17,13 @@ import { rateLimit } from '../lib/rate-limit'
 import { readBody } from '../lib/util'
 import { reauthenticate } from '../services/account'
 import { loadCatalog, loadSubscription } from '../services/plans'
+import { platformEmail } from './platform-email'
 import { resellerBusinesses } from '../services/resellers'
 
 /** Operates the platform. Deliberately has no route to customer records or message content. */
 export const platform = new Hono<AppContext>()
 platform.use(requirePlatformAdmin)
+platform.route('/email', platformEmail)
 
 const PAGE = 25
 

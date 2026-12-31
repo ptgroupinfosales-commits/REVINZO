@@ -347,8 +347,8 @@ auth.post('/password/reset', async (c) => {
 auth.post('/email/send', requireUser, async (c) => {
   const user = c.get('user')
   await rateLimit(c, 'verify-email', user.id, 5, 3600)
-  if (!user.emailVerified) await sendVerification(c.env, user)
-  return c.json({ ok: true })
+  // Their own address, so this may be said.
+  return c.json({ ok: true, sent: user.emailVerified || (await sendVerification(c.env, user)) })
 })
 
 /** Only in the session of the same account: opening a link must not approve an account that someone else made. */

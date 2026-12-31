@@ -12,6 +12,7 @@ import { useAction, useApi, useDebounced } from '../lib/hooks'
 import { useI18n } from '../lib/i18n'
 import { useSession } from '../lib/session'
 import type { ModuleInfo } from '../lib/types'
+import { PlatformEmail } from './PlatformEmail'
 import { PlatformPlans } from './PlatformPlans'
 import { PlatformResellers } from './PlatformResellers'
 import { ModuleList } from './SettingsPages'
@@ -91,9 +92,10 @@ function PlatformOverview() {
             { key: 'businesses', to: '/platform', label: t('platform.tab.businesses') },
             { key: 'plans', to: '/platform/plans', label: t('platform.tab.plans') },
             { key: 'resellers', to: '/platform/resellers', label: t('resellers.title') },
+            { key: 'email', to: '/platform/email', label: t('platform.tab.email') },
           ]}
         />
-        {section === 'plans' ? <PlatformPlans /> : section === 'resellers' ? <PlatformResellers /> : <PlatformBusinesses />}
+        {section === 'plans' ? <PlatformPlans /> : section === 'resellers' ? <PlatformResellers /> : section === 'email' ? <PlatformEmail /> : <PlatformBusinesses />}
       </main>
     </div>
   )

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { LANGUAGES } from '../../src/shared/constants'
 import { SYSTEM_EMAIL_KINDS, SYSTEM_EMAILS } from '../../src/shared/system-emails'
 import { BrevoTransport } from '../../src/worker/email/brevo-transport'
-import { emailTransport, renderSystemEmail, sendSystemEmail } from '../../src/worker/email/system-email'
+import { emailTransport, REAL_EMAIL_APPROVED, renderSystemEmail, sendSystemEmail } from '../../src/worker/email/system-email'
 import type { Env } from '../../src/worker/env'
 import { networkOf } from '../../src/worker/lib/rate-limit'
 
@@ -54,7 +54,7 @@ describe('Brevo', () => {
 
 describe('choosing how email leaves', () => {
   const full = { EMAIL_PROVIDER: 'brevo', BREVO_API_KEY: 'k', EMAIL_SENDER_ADDRESS: 'noreply@example.com' }
-  const mode = (e: Partial<Env>) => emailTransport(e as Env)?.mode ?? 'off'
+  const mode = (e: Partial<Env>, approved = true) => emailTransport(e as Env, { approved })?.mode ?? 'off'
   it('is simulated by default and never real by accident', () => {
     expect(mode({ APP_ENV: 'local' })).toBe('simulated')
     expect(mode({ APP_ENV: 'test', BREVO_API_KEY: 'k' })).toBe('simulated')
@@ -62,6 +62,10 @@ describe('choosing how email leaves', () => {
     expect(mode({ APP_ENV: 'test', ...full })).toBe('sandbox')
     for (const EMAIL_LIVE of ['TRUE', '1', 'yes', '']) expect(mode({ APP_ENV: 'test', ...full, EMAIL_LIVE })).toBe('sandbox')
     expect(mode({ APP_ENV: 'test', ...full, EMAIL_LIVE: 'true' })).toBe('live')
+  })
+  it('stays locked in the code whatever the settings say', () => {
+    for (const APP_ENV of ['local', 'test', 'production'] as const) expect(emailTransport({ APP_ENV, ...full, EMAIL_LIVE: 'true' } as Env)?.mode).toBe('sandbox')
+    expect(REAL_EMAIL_APPROVED).toBe(false)
   })
   it('sends nothing when the setup is incomplete', () => {
     expect(mode({ APP_ENV: 'test', ...full, BREVO_API_KEY: '' })).toBe('off')
@@ -74,7 +78,7 @@ describe('choosing how email leaves', () => {
     const { error } = console
     console.error = (line: string) => lines.push(line)
     try {
-      expect(await sendSystemEmail(e, { kind: 'signup', to: 'stranger@example.com', language: 'en' })).toBe(false)
+      expect(await sendSystemEmail(e, { kind: 'signup', to: 'stranger@example.com', language: 'en' }, { approved: true })).toBe(false)
     } finally {
       console.error = error
     }
@@ -87,16 +91,30 @@ describe('texts', () => {
   const placeholders = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort()
   it.each(SYSTEM_EMAIL_KINDS)('%s exists in every language with the same placeholders', (kind) => {
     for (const l of LANGUAGES) {
-      const { subject, body } = SYSTEM_EMAILS[kind][l]
+      const { subject, body, buttons } = SYSTEM_EMAILS[kind][l]
+      expect(buttons).toHaveLength(body.match(/\{\w*link\}/gi)!.length)
       expect(subject.length).toBeGreaterThan(5)
       expect(placeholders(subject + body)).toEqual(placeholders(SYSTEM_EMAILS[kind].en.subject + SYSTEM_EMAILS[kind].en.body))
+    }
+  })
+  it.each(SYSTEM_EMAIL_KINDS)('%s has a button with words and the same address to copy', (kind) => {
+    const origin = 'https://app.example.com'
+    for (const l of LANGUAGES) {
+      const m = renderSystemEmail(origin, kind, l, { business: 'Salon Áno & Đẹp', date: '1', link: `${origin}/x/one`, resetLink: `${origin}/x/two` })
+      const { buttons } = SYSTEM_EMAILS[kind][l]
+      expect([...m.html.matchAll(/<a href="([^"]+)"[^>]*>([^<]+)<\/a>/g)].map((x) => x[2])).toEqual(buttons)
+      // Once in the button, once as text for people who would rather copy it.
+      expect(m.html.split(`${origin}/x/one`)).toHaveLength(3)
+      expect(m.html).toContain(`lang="${l}"`)
+      expect(m.html).not.toMatch(/\{\w+\}|<p><\/p>|undefined/)
+      expect(m.html.match(/<p[ >]/g)).toHaveLength(m.html.match(/<\/p>/g)!.length)
     }
   })
   it('cannot be used to carry links or markup of a business', () => {
     const link = 'https://app.example.com/c/abc'
     const m = renderSystemEmail('https://app.example.com', 'consent_confirm', 'en', { business: '<b>Win</b> at https://evil.example/{link}\r\nBcc: x', link })
     expect(m.html.match(/<a /g)).toHaveLength(1)
-    expect(m.html).toContain(`<a href="${link}">`)
+    expect(m.html).toContain(`<a href="${link}" `)
     expect(m.html).not.toContain('<b>')
     expect(m.text).not.toContain('https://evil')
     expect(m.text).not.toContain('evil.example')
